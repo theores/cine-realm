@@ -117,18 +117,6 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
     private data class CachedPage(val page: MoviePage, val savedAt: Long)
     private val libraryCache = LinkedHashMap<Pair<String, Map<String, String>>, CachedPage>()
 
-    init {
-        if (startOnCreate) {
-            if (BuildConfig.SERVER.isNotEmpty() && (store.loginOrigin.isBlank() || BuildConfig.LOCKED))
-                store.rememberOrigin(ServerConfig.parse(BuildConfig.SERVER).origin)
-            store.config?.let {
-                if (store.loginOrigin.isBlank()) store.rememberOrigin(it.origin)
-                if (it.viewerId == 0L) store.disconnect()
-            }
-            startSaved()
-        }
-    }
-
     fun hasSetupBackTarget(): Boolean = api != null || secondaryReturn.containsKey(Screen.SETUP)
     fun editableServer(): String = store.config?.subscriptionUrl.orEmpty()
     fun serverHistory(): List<ServerConfig> = store.servers()
@@ -1101,4 +1089,17 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         mutable.update { it.copy(history = store.history(current.config.scope)) }
     }
     fun clearSearches() { api?.let { store.clearSearches(it.config.scope) }; mutable.update { it.copy(searches = emptyList()) } }
+
+    // Main.immediate may resume before the constructor returns. Initialize every dependency first.
+    init {
+        if (startOnCreate) {
+            if (BuildConfig.SERVER.isNotEmpty() && (store.loginOrigin.isBlank() || BuildConfig.LOCKED))
+                store.rememberOrigin(ServerConfig.parse(BuildConfig.SERVER).origin)
+            store.config?.let {
+                if (store.loginOrigin.isBlank()) store.rememberOrigin(it.origin)
+                if (it.viewerId == 0L) store.disconnect()
+            }
+            startSaved()
+        }
+    }
 }
