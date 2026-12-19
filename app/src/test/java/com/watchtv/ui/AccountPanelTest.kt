@@ -128,7 +128,7 @@ class AccountPanelTest {
             restricted.set(true)
             lateinit var blocked: AppViewModel
             compose.runOnIdle { blocked = AppViewModel(app) }
-            compose.waitUntil(10000) { compose.waitForIdle(); blocked.state.value.screen == com.watchtv.Screen.SETUP }
+            waitForSetup(blocked)
             assertNull(com.watchtv.data.LocalStore(app).config)
         }
     }
@@ -222,6 +222,16 @@ class AccountPanelTest {
         }
     }
 
+    // A restored model may have no active composition. Drain its Main dispatcher
+    // explicitly after IO completes, even when Compose has no frames pending.
+    private fun waitForSetup(model: AppViewModel) {
+        compose.waitUntil(20_000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            model.state.value.error?.let { throw AssertionError(it) }
+            model.state.value.screen == com.watchtv.Screen.SETUP
+        }
+    }
+
     @Test fun legacySubscriptionCannotSkipAccountLogin() {
         val app = RuntimeEnvironment.getApplication()
         app.getSharedPreferences("watchtv", 0).edit().clear().commit()
@@ -229,7 +239,7 @@ class AccountPanelTest {
         store.saveConfig(com.watchtv.data.ServerConfig("https://media.example", "old-key"))
         val model = AppViewModel(app)
         compose.setContent { androidx.compose.material3.Text(model.state.collectAsState().value.screen.name) }
-        compose.waitUntil(5000) { model.state.value.screen == com.watchtv.Screen.SETUP }
+        waitForSetup(model)
         assertNull(store.config)
         assertEquals("https://media.example", model.rememberedServer())
         assertNull(model.state.value.viewer)
