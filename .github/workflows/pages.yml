@@ -1,4 +1,4 @@
-name: Customizer
+name: Builder redirect
 on:
   push:
     branches: [main]
@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: node --check site/app.js
+      - run: test -s site/index.html
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
