@@ -39,6 +39,8 @@ class MainActivity : ComponentActivity() {
     private var tvFullscreenPlayback = false
     private var playbackBackKey = KeyEvent.KEYCODE_UNKNOWN
 
+    // Android Activity dispatches TV back down/up here. Delegate all other keys to AndroidX.
+    @android.annotation.SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
         if (playbackBackKey != KeyEvent.KEYCODE_UNKNOWN && code == playbackBackKey && event.action == KeyEvent.ACTION_UP) {

@@ -1,4 +1,4 @@
-<p align="center"><img src="site/logo.webp" width="96" alt="映界"></p>
+<p align="center"><img src="app/src/main/res/drawable/brand_logo.webp" width="96" alt="映界"></p>
 
 <h1 align="center">映界 · Cine Realm</h1>
 
@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/theores/cine-realm/releases/latest">下载 APK</a> ·
   <a href="docs/configuration.md">连接服务器</a> ·
-  <a href="https://theores.github.io/cine-realm/">定制客户端</a> ·
+  <a href="https://theores.github.io/cine-realm-builder/">定制客户端</a> ·
   <a href="README_EN.md">English</a>
 </p>
 

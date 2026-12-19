@@ -2,17 +2,6 @@ name: Cine Realm
 on:
   push:
     tags: ['v*']
-  workflow_dispatch:
-    inputs:
-      config:
-        description: '定制配置 JSON，留空使用仓库变量 CR_CONFIG'
-        type: string
-        required: false
-      version:
-        description: '版本号（例如 1.0.0）'
-        type: string
-        default: '1.0.0'
-        required: true
 permissions:
   contents: read
 concurrency:
@@ -20,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   package:
-    if: github.event_name == 'push' || github.repository != 'theores/cine-realm'
+    if: github.repository == 'theores/cine-realm'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -33,10 +22,8 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - name: Validate version and extract release notes
-        env:
-          VERSION: ${{ inputs.version }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then VERSION="${GITHUB_REF_NAME#v}"; fi
+          VERSION="${GITHUB_REF_NAME#v}"
           [[ "$VERSION" =~ ^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]] || exit 1
           echo "CR_VERSION=$VERSION" >> "$GITHUB_ENV"
           mkdir dist
@@ -50,14 +37,6 @@ jobs:
       - name: Test default client
         if: github.event_name == 'push'
         run: ./gradlew testDebugUnitTest
-      - name: Apply custom branding
-        if: github.repository != 'theores/cine-realm'
-        env:
-          CUSTOM_CONFIG: ${{ inputs.config || vars.CR_CONFIG || '{}' }}
-        run: |
-          python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install Pillow
-          "$RUNNER_TEMP/venv/bin/python" tools/customize.py
       - name: Sign and verify
         env:
           CR_KEYSTORE: ${{ secrets.CR_KEYSTORE }}

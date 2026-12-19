@@ -28,7 +28,7 @@ android {
         minSdk = 21
         targetSdk = 35
         ndk.abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a"))
-        versionCode = parts[0] * 1000000 + parts[1] * 1000 + parts[2]
+        versionCode = setting("CODE").toIntOrNull() ?: (parts[0] * 1000000 + parts[1] * 1000 + parts[2])
         versionName = releaseVersion
         resValue("string", "app_name", setting("NAME", "映界"))
         mapOf("NAME" to "映界", "REPO" to "theores/cine-realm", "SERVER" to "", "LIVE" to "",

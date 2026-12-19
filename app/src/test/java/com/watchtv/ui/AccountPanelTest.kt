@@ -211,7 +211,11 @@ class AccountPanelTest {
                 compose.waitForIdle()
                 compose.onAllNodesWithText("登录").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.waitUntil(5000) { seen.count { it == "config/basic" } == checks + 1 }
+            compose.waitUntil(10_000) {
+                compose.waitForIdle()
+                seen.count { it == "config/basic" } == checks + 1 &&
+                    compose.onAllNodes(hasText("服务器地址") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
             compose.onNodeWithText("游客访问").assertDoesNotExist()
             compose.onNodeWithText("服务器地址").performClick()
             compose.onNodeWithText(url).assertIsDisplayed()

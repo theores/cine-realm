@@ -19,7 +19,8 @@ fun LiveScreen(onPlay: (PlayInfo) -> Unit, onManageSources: () -> Unit,
     val model: LiveSourceViewModel = liveSourceModel()
     val active = LocalPageActive.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val state by produceState(model.state.value, model, lifecycle, active) {
+    val initial = remember(model) { model.state.value }
+    val state by produceState(initial, model, lifecycle, active) {
         if (active) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             model.state.collect { value = it }
         }

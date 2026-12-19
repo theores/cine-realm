@@ -69,6 +69,7 @@ internal class AppUpdates(app: Application) : AndroidViewModel(app) {
     }
 
     fun check(manual: Boolean) {
+        if (BuildConfig.REPO.isBlank()) return
         val now = System.currentTimeMillis()
         if (!manual && (BuildConfig.DEBUG || job?.isActive == true || state.value != null ||
                 now - prefs.getLong("last", 0) in 0 until 86_400_000L)) return
