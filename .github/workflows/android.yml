@@ -19,7 +19,8 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - uses: android-actions/setup-android@v3
-      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - run: ./gradlew testDebugUnitTest lintDebug assembleDebug --continue
       - uses: actions/upload-artifact@v4
         if: always()
