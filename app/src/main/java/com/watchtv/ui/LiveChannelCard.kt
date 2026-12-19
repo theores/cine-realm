@@ -1,0 +1,75 @@
+package com.watchtv.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+@Composable
+internal fun LiveIdlePicture(modifier: Modifier = Modifier) {
+    Box(modifier.testTag("live-idle-picture").brandBackdrop(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            BrandSignature(40.dp)
+            Text("选择频道开始观看", color = StudioColors.Secondary, fontSize = 14.sp)
+        }
+    }
+}
+
+@Composable
+internal fun LiveChannelCard(entry: ChannelPresentation, selected: Boolean, modifier: Modifier = Modifier,
+    onMoveLeft: (() -> Boolean)? = null, onGuide: () -> Unit, onPlay: () -> Unit) {
+    val wide = LocalWideMode.current
+    val unit = LocalStudioScale.current
+    val guide = LocalLiveGuide.current
+    val channel = entry.withGuide(guide)
+    var focused by remember { mutableStateOf(false) }
+    val cardFocus = remember { FocusRequester() }
+    val guideFocus = remember { FocusRequester() }
+    val tv = LocalTvMode.current
+    val now = guide.nowMs.takeIf { it > 0 } ?: System.currentTimeMillis()
+    Column(modifier.fillMaxWidth().heightIn(min = if (wide) (180 * unit).dp.coerceAtLeast(88.dp) else 88.dp)
+        .focusRequester(cardFocus).onFocusChanged { focused = it.isFocused }
+        .onPreviewKeyEvent {
+            if (!focused || it.type != KeyEventType.KeyDown) false
+            else when (it.key) {
+                Key.DirectionLeft -> onMoveLeft?.invoke() == true
+                Key.DirectionRight -> tv && wide && guideFocus.requestFocus()
+                else -> false
+            }
+        }.focusLift(focused, 1.025f).clip(ControlShape)
+        .background(if (focused) Color(0xff36445d) else if (selected) Color(0xff1d3554) else Panel)
+        .border(if (focused) 2.dp else .6.dp,
+            if (focused) Color.White else if (selected) Mint else StudioColors.Hairline, ControlShape)
+        .clickable(onClick = onPlay).padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.Center) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ChannelLogo(channel.logos, channel.name, Modifier.size(28.dp))
+            Text(channel.name, Modifier.weight(1f), fontSize = if (wide) (30 * unit).sp else 14.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            GuideButton(channel.name, Modifier.focusRequester(guideFocus).onPreviewKeyEvent {
+                if (wide && it.type == KeyEventType.KeyDown && it.key == Key.DirectionLeft) cardFocus.requestFocus() else false
+            }, onGuide)
+        }
+        Row(Modifier.padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            ChannelProgrammeText(currentProgramme(channel.schedule, now, channel.programme.ifBlank { channel.epgHint }),
+                nextProgramme(channel.schedule, now), Modifier.weight(1f))
+            if (channel.quality.isNotBlank()) StudioBadge(channel.quality, fontSize = 8)
+            if (tv && selected) StudioBadge("正在播放", fontSize = 9)
+        }
+    }
+}

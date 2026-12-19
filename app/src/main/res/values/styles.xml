@@ -1,0 +1,14 @@
+<resources>
+    <style name="Base.Theme.WatchTV" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:statusBarColor">#0B0D14</item>
+        <item name="android:navigationBarColor">#0B0D14</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowBackground">#0B0D14</item>
+        <item name="android:colorAccent">#7CF5C4</item>
+    </style>
+    <style name="Theme.WatchTV" parent="Base.Theme.WatchTV" />
+    <style name="Theme.WatchTV.Starting" parent="Base.Theme.WatchTV">
+        <item name="android:windowBackground">@drawable/startup_background</item>
+    </style>
+</resources>

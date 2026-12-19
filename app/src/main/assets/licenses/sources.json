@@ -1,0 +1,57 @@
+[
+  {
+    "file": "build_ffmpeg.sh",
+    "url": "https://raw.githubusercontent.com/androidx/media/839c4a90f2ab36e48be73e1b5e907f3283dce72e/libraries/decoder_ffmpeg/src/main/jni/build_ffmpeg.sh",
+    "sha256": "337c88b9240b67e290c361a59c39cb2812c5bfeb5c04833b5f63b227d07c9dc2"
+  },
+  {
+    "file": "CMakeLists.txt",
+    "url": "https://raw.githubusercontent.com/androidx/media/839c4a90f2ab36e48be73e1b5e907f3283dce72e/libraries/decoder_ffmpeg/src/main/jni/CMakeLists.txt",
+    "sha256": "8044f1d53d8f115e5fee59255931ca2886698f7cd7b6a8b03f38539b998b5f3d"
+  },
+  {
+    "file": "ffmpeg_jni.cc",
+    "url": "https://raw.githubusercontent.com/androidx/media/839c4a90f2ab36e48be73e1b5e907f3283dce72e/libraries/decoder_ffmpeg/src/main/jni/ffmpeg_jni.cc",
+    "sha256": "2911861a0aa013b5d276805e00fd8692c41100e803741362bc7a552c11dce87a"
+  },
+  {
+    "file": "FfmpegAudioDecoder.java",
+    "url": "https://raw.githubusercontent.com/androidx/media/839c4a90f2ab36e48be73e1b5e907f3283dce72e/libraries/decoder_ffmpeg/src/main/java/androidx/media3/decoder/ffmpeg/FfmpegAudioDecoder.java",
+    "sha256": "3e29133f941d3f94af40496d05fb18b96754e0066c23a95951baee276524e1e5"
+  },
+  {
+    "file": "FfmpegAudioRenderer.java",
+    "url": "https://raw.githubusercontent.com/androidx/media/839c4a90f2ab36e48be73e1b5e907f3283dce72e/libraries/decoder_ffmpeg/src/main/java/androidx/media3/decoder/ffmpeg/FfmpegAudioRenderer.java",
+    "sha256": "340a614e99c0725a38a6c978539fe36fe28a99414da53534a9914e6242a55234"
+  },
+  {
+    "file": "FfmpegDecoderException.java",
+    "url": "https://raw.githubusercontent.com/androidx/media/839c4a90f2ab36e48be73e1b5e907f3283dce72e/libraries/decoder_ffmpeg/src/main/java/androidx/media3/decoder/ffmpeg/FfmpegDecoderException.java",
+    "sha256": "9e73968d0802b2d7f8add911ec4dc5a6e621777e997eca74332e173c5463ad7a"
+  },
+  {
+    "file": "FfmpegLibrary.java",
+    "url": "https://raw.githubusercontent.com/androidx/media/839c4a90f2ab36e48be73e1b5e907f3283dce72e/libraries/decoder_ffmpeg/src/main/java/androidx/media3/decoder/ffmpeg/FfmpegLibrary.java",
+    "sha256": "d7d00601c1864f742c3e0d73f7e9b77d9946f2a9dbe5a6e8e255272bc54d2356"
+  },
+  {
+    "file": "LICENSE-APACHE-2.0.txt",
+    "url": "https://raw.githubusercontent.com/androidx/media/839c4a90f2ab36e48be73e1b5e907f3283dce72e/LICENSE",
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  },
+  {
+    "file": "proguard.txt",
+    "url": "https://raw.githubusercontent.com/androidx/media/839c4a90f2ab36e48be73e1b5e907f3283dce72e/libraries/decoder_ffmpeg/proguard-rules.txt",
+    "sha256": "49fb967a8749fee4dadc2d8b829e919e5ae5034180e4d856df82df95d4659154"
+  },
+  {
+    "file": "ffmpeg-6.0.1.tar.xz",
+    "url": "https://ffmpeg.org/releases/ffmpeg-6.0.1.tar.xz",
+    "sha256": "9b16b8731d78e596b4be0d720428ca42df642bb2d78342881ff7f5bc29fc9623"
+  },
+  {
+    "file": "make.pkg.tar.zst",
+    "url": "https://repo.msys2.org/msys/x86_64/make-4.4.1-2-x86_64.pkg.tar.zst",
+    "sha256": "2408af61717dae87b00c855b132769a125c708907fc94a46bb16dae076113e5c"
+  }
+]

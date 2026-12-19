@@ -1,0 +1,84 @@
+package com.watchtv.data
+
+import org.json.JSONArray
+import java.io.File
+import java.security.MessageDigest
+
+// Two bounded snapshots in cacheDir, never exported by settings transfer.
+internal class SiteCache(private val dir: File) {
+    private val channels = dir.resolve("site-channels")
+    private val cards = dir.resolve("site-cards")
+    val size get() = channels.length() + cards.length()
+    fun clear() = synchronized(lock) { channels.delete(); cards.delete() }
+
+    fun channels(site: ViewerApi, now: Long): Pair<Long, List<LiveChannel>>? =
+        read(channels, site, now, 24 * HOUR)?.let { (timestamp, rows) ->
+            timestamp to ChannelCodec.decode(rows)
+        }
+
+    fun saveChannels(site: ViewerApi, list: List<LiveChannel>) =
+        write(channels, site, ChannelCodec.encode(list))
+
+    fun cards(site: ViewerApi): List<Movie> =
+        read(cards, site, System.currentTimeMillis(), 14 * 24 * HOUR)?.second?.let(EcoParser::movies).orEmpty()
+
+    fun saveCards(site: ViewerApi, list: List<Movie>) {
+        write(cards, site, JSONArray(list.take(500).map {
+            RecordCodec.encodeMovie(it.copy(description = "", actor = "", director = ""))
+        }))
+    }
+
+    private fun key(site: ViewerApi, file: File): ByteArray {
+        val session = site.session()
+        val viewer = site.viewer?.id ?: -1L
+        require(viewer < 0 || session.isNotBlank())
+        return MessageDigest.getInstance("SHA-256").digest(
+            "local-cache-v1|${file.name}|${site.config.origin}|$viewer|$session".toByteArray())
+    }
+
+    private fun read(file: File, site: ViewerApi, now: Long, ttl: Long) = runCatching {
+        val (timestamp, bytes) = synchronized(lock) {
+            file.inputStream().use {
+                val time = file.lastModified()
+                require(now - time in 0 until ttl && file.length() in 28L..(LIMIT + 28L))
+                time to it.readBytes()
+            }
+        }
+        timestamp to JSONArray(String(SyncCrypto.open(bytes, key(site, file)), Charsets.UTF_8))
+    }.getOrNull()
+
+    private fun write(file: File, site: ViewerApi, rows: JSONArray) {
+        runCatching {
+            val bytes = rows.toString().toByteArray()
+            if (bytes.size > LIMIT) { synchronized(lock) { file.delete() }; return }
+            val encrypted = SyncCrypto.seal(bytes, key(site, file))
+            synchronized(lock) {
+                val tmp = dir.resolve(file.name + ".tmp")
+                try {
+                    tmp.writeBytes(encrypted)
+                    if (!tmp.renameTo(file)) {
+                        // Some filesystems do not allow replacing an existing destination.
+                        file.delete()
+                        check(tmp.renameTo(file))
+                    }
+                } finally { tmp.delete() }
+            }
+        }
+    }
+
+    companion object {
+        private val lock = Any()
+        private const val HOUR = 3_600_000L
+        private const val LIMIT = 4 * 1024 * 1024
+    }
+}
+
+// The account list owns membership and ordering. It often only contains name and poster.
+internal fun Movie.withCardDetails(local: Movie?): Movie {
+    if (local == null || id != local.id || name == "影片已下架") return this
+    return copy(picture = picture.ifBlank { local.picture }, backdrop = backdrop.ifBlank { local.backdrop },
+        remarks = remarks.ifBlank { local.remarks }, category = category.ifBlank { local.category },
+        year = year.ifBlank { local.year }, score = score.ifBlank { local.score },
+        subTitle = subTitle.ifBlank { local.subTitle }, episodeCount = episodeCount ?: local.episodeCount,
+        completed = completed ?: local.completed, area = area.ifBlank { local.area })
+}

@@ -1,0 +1,9 @@
+tools/audio-decoder/*.sh text eol=lf
+app/src/main/assets/licenses/*.sh text eol=lf
+app/libs/*.aar binary
+gradlew text eol=lf
+*.sh text eol=lf
+*.jar binary
+*.zip binary
+*.xz binary
+*.so binary

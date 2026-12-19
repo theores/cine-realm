@@ -1,0 +1,94 @@
+name: Cine Realm
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      config:
+        description: '定制配置 JSON，留空使用仓库变量 CR_CONFIG'
+        type: string
+        required: false
+      version:
+        description: '版本号（例如 1.0.0）'
+        type: string
+        default: '1.0.0'
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.event_name == 'push' || github.repository != 'theores/cine-realm'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Validate version and extract release notes
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then VERSION="${GITHUB_REF_NAME#v}"; fi
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]] || exit 1
+          echo "CR_VERSION=$VERSION" >> "$GITHUB_ENV"
+          mkdir dist
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            awk -v v="$VERSION" '/^## /{p=($0=="## "v);next} p' CHANGELOG.md > dist/notes.md
+            grep -q '[^[:space:]]' dist/notes.md
+          fi
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Test default client
+        if: github.event_name == 'push'
+        run: ./gradlew testDebugUnitTest
+      - name: Apply custom branding
+        if: github.repository != 'theores/cine-realm'
+        env:
+          CUSTOM_CONFIG: ${{ inputs.config || vars.CR_CONFIG || '{}' }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install Pillow
+          "$RUNNER_TEMP/venv/bin/python" tools/customize.py
+      - name: Sign and verify
+        env:
+          CR_KEYSTORE: ${{ secrets.CR_KEYSTORE }}
+          CR_PASSWORD: ${{ secrets.CR_PASSWORD }}
+        run: |
+          export CR_STORE="$RUNNER_TEMP/release.p12"
+          trap 'rm -f "$CR_STORE"' EXIT
+          test -n "$CR_KEYSTORE" && test -n "$CR_PASSWORD" || { echo "Configure CR_KEYSTORE and CR_PASSWORD"; exit 1; }
+          umask 077
+          printf '%s' "$CR_KEYSTORE" | base64 -d > "$CR_STORE"
+          unset CR_KEYSTORE
+          ./gradlew :app:assembleRelease :app:audioDecoderSources --no-daemon
+          apk="dist/cine-realm-$CR_VERSION.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk"
+          cp app/build/outputs/source/*.zip dist/
+          (cd dist && sha256sum *.apk *.zip > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cine-realm-${{ github.run_id }}
+          path: dist/
+          retention-days: 14
+  publish:
+    if: github.event_name == 'push'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: cine-realm-${{ github.run_id }}
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file notes.md *.apk *.zip SHA256SUMS

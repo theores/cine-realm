@@ -1,0 +1,181 @@
+package com.watchtv.data
+
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.watchtv.BuildConfig
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+
+internal data class Release(val version: String, val code: Int, val notes: String, val url: String, val size: Long, val hash: String)
+
+internal fun releaseCode(version: String): Int {
+    require(Regex("""(?:0|[1-9]\d{0,3})(?:\.(?:0|[1-9]\d{0,2})){2}""").matches(version))
+    val (a,b,c) = version.split('.').map(String::toInt)
+    require(a <= 2099)
+    return a * 1000000 + b * 1000 + c
+}
+
+internal fun parseRelease(json: JSONObject, repo: String, installed: Int): Release? {
+    if (json.optBoolean("draft") || json.optBoolean("prerelease")) return null
+    val version = json.getString("tag_name").removePrefix("v")
+    val code = releaseCode(version)
+    if (code <= installed) return null
+    val assets = json.getJSONArray("assets")
+    val apk = (0 until assets.length()).map { assets.getJSONObject(it) }.single { it.getString("name").endsWith(".apk") }
+    val url = apk.getString("browser_download_url")
+    require(url.startsWith("https://github.com/$repo/releases/download/v$version/", ignoreCase = true))
+    val hash = apk.getString("digest").removePrefix("sha256:")
+    require(hash.matches(Regex("[0-9a-f]{64}")))
+    val size = apk.getLong("size")
+    require(size in 1L..250_000_000L)
+    return Release(version, code, json.optString("body").take(16000), url, size, hash)
+}
+
+internal enum class Step { Checking, Current, Failed, Available, Downloading, Ready, Permission }
+internal data class UpdateState(val step: Step, val release: Release? = null, val progress: Int = 0, val message: String = "")
+
+internal class AppUpdates(app: Application) : AndroidViewModel(app) {
+    private val prefs = app.getSharedPreferences("updates", 0)
+    private val client by lazy { OkHttpClient.Builder().followSslRedirects(false).callTimeout(120, TimeUnit.SECONDS).build() }
+    private val directory = File(app.cacheDir, "updates")
+    private val file = File(directory, "release.apk")
+    val state = MutableStateFlow<UpdateState?>(null)
+    private var job: Job? = null
+    private var call: okhttp3.Call? = null
+
+    fun close() {
+        job?.cancel()
+        call?.cancel()
+        state.value = null
+    }
+
+    fun skip() {
+        state.value?.release?.let { prefs.edit().putInt("skip", it.code).apply() }
+        close()
+    }
+
+    fun check(manual: Boolean) {
+        val now = System.currentTimeMillis()
+        if (!manual && (BuildConfig.DEBUG || job?.isActive == true || state.value != null ||
+                now - prefs.getLong("last", 0) in 0 until 86_400_000L)) return
+        close()
+        if (manual) state.value = UpdateState(Step.Checking)
+        val repo = BuildConfig.REPO
+        val request = Request.Builder().url("https://api.github.com/repos/$repo/releases/latest")
+            .header("Accept", "application/vnd.github+json").build()
+        val pending = client.newCall(request)
+        call = pending
+        job = viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    pending.execute().use {
+                        check(it.isSuccessful)
+                        parseRelease(JSONObject(it.body!!.string()), repo, BuildConfig.VERSION_CODE)
+                    }
+                }
+                prefs.edit().putLong("last", now).apply()
+                if (result != null && (manual || prefs.getInt("skip", 0) != result.code))
+                    state.value = UpdateState(Step.Available, result)
+                else if (manual) state.value = UpdateState(Step.Current)
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                ensureActive()
+                if (manual) state.value = UpdateState(Step.Failed, message = "暂时无法获取版本信息，请检查网络后重试。")
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun verify(apk: File, release: Release) {
+        val context = getApplication<Application>()
+        val pm = context.packageManager
+        val archive = requireNotNull(pm.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNATURES))
+        val installed = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+        check(archive.packageName == context.packageName && archive.versionName == release.version)
+        check(archive.versionCode == release.code && archive.versionCode > installed.versionCode)
+        check(!archive.signatures.isNullOrEmpty() && archive.signatures!!.toSet() == installed.signatures!!.toSet())
+    }
+
+    fun download(release: Release) {
+        if (job?.isActive == true) return
+        val pending = client.newCall(Request.Builder().url(release.url).build())
+        call = pending
+        state.value = UpdateState(Step.Downloading, release)
+        job = viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    directory.mkdirs()
+                    val temp = File.createTempFile("update", ".apk", directory)
+                    try {
+                        val digest = MessageDigest.getInstance("SHA-256")
+                        var count = 0L
+                        var percent = 0
+                        pending.execute().use { response ->
+                            check(response.isSuccessful)
+                            val input = response.body!!.byteStream()
+                            temp.outputStream().use { out ->
+                                val buffer = ByteArray(65536)
+                                while (true) {
+                                    ensureActive()
+                                    val n = input.read(buffer)
+                                    if (n < 0) break
+                                    count += n
+                                    check(count <= release.size)
+                                    digest.update(buffer, 0, n)
+                                    out.write(buffer, 0, n)
+                                    val next = (count * 100 / release.size).toInt()
+                                    if (next != percent) withContext(Dispatchers.Main) {
+                                        percent = next
+                                        state.value = UpdateState(Step.Downloading, release, next)
+                                    }
+                                }
+                            }
+                        }
+                        check(count == release.size && digest.digest().joinToString("") { "%02x".format(it) } == release.hash)
+                        verify(temp, release)
+                        ensureActive()
+                        check(temp.renameTo(file))
+                    } finally { temp.delete() }
+                }
+                state.value = UpdateState(Step.Ready, release)
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                ensureActive()
+                state.value = UpdateState(Step.Failed, release, message = "下载未完成或安装包校验失败，请重新下载。")
+            }
+        }
+    }
+
+    fun install(context: Context, release: Release) {
+        try {
+            check(file.isFile)
+            if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
+                state.value = UpdateState(Step.Permission, release)
+                context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName)))
+                return
+            }
+            val uri = FileProvider.getUriForFile(context, context.packageName + ".updates", file)
+            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+            close()
+        } catch (_: Exception) {
+            state.value = UpdateState(Step.Failed, release, message = "无法启动安装，请检查安装权限和系统安装程序。")
+        }
+    }
+
+    override fun onCleared() { close() }
+}

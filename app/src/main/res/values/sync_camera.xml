@@ -1,0 +1,6 @@
+<resources>
+<string name="sync_camera_title">扫描配对码</string>
+<string name="sync_camera_subtitle">将接收设备上的二维码移入取景框</string>
+<string name="sync_camera_dismiss">关闭扫码</string>
+<string name="sync_camera_zoom">相机缩放</string>
+</resources>

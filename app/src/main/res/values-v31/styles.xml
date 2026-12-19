@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.WatchTV.Starting" parent="Base.Theme.WatchTV">
+        <item name="android:windowSplashScreenBackground">#0B0D14</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/startup_icon</item>
+        <item name="android:windowSplashScreenAnimationDuration">0</item>
+        <item name="android:windowBackground">#0B0D14</item>
+    </style>
+</resources>

@@ -1,0 +1,463 @@
+package com.watchtv.ui
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.rememberOverscrollEffect
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.pager.*
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.watchtv.AppState
+import com.watchtv.AppViewModel
+import com.watchtv.Screen
+import com.watchtv.data.Movie
+import com.watchtv.data.PosterSize
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+
+@Composable
+fun HomeScreen(state: AppState, model: AppViewModel, tv: Boolean) {
+    StudioHomeContent(state, tv, model::openMovie, { model.category(it) }, model::refreshHome,
+        model::playMovie, model::toggleFavoriteMovie, { model.navigate(Screen.SEARCH) }, { model.navigate(Screen.HISTORY) })
+}
+
+@Composable
+fun HomeFeed(state: AppState, tv: Boolean, onMovie: (Movie) -> Unit, onCategory: (String) -> Unit, onRefresh: () -> Unit) {
+    StudioHomeContent(state, tv, onMovie, onCategory, onRefresh, onMovie, {}, {})
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StudioHomeContent(state: AppState, wide: Boolean, onMovie: (Movie) -> Unit, onCategory: (String) -> Unit,
+    onRefresh: () -> Unit, onPlay: (Movie) -> Unit, onFavorite: (Movie) -> Unit, onSearch: () -> Unit, onHistory: () -> Unit = {}) {
+    val featured = remember(state.home) { state.home.banners.ifEmpty { state.home.shelves.firstOrNull()?.movies.orEmpty().take(8) } }
+    val savedIds = remember(state.favorites) { state.favorites.mapTo(hashSetOf()) { it.id } }
+    val list = rememberLazyListState()
+    val effects = LocalInteractionEffects.current
+    val cardReturnFocus = LocalTvCardReturnFocus.current
+    val pageActive = LocalPageActive.current
+    var lastFocusedCard by remember(state.server) { mutableStateOf<Pair<String, String>?>(null) }
+    val edgeEffect = if (wide) rememberOverscrollEffect() else null
+    PageReselectEffect { animated -> if (animated) list.animateScrollToItem(0) else list.scrollToItem(0) }
+    val scope = rememberCoroutineScope()
+    val navigation = state.home.shelves
+    val sectionOffset = (if (wide) 0 else 1) + (if (featured.isNotEmpty()) 1 else 0) + (if (!wide && navigation.isNotEmpty()) 1 else 0)
+    val selectedAnchor by remember(list, navigation, sectionOffset) { derivedStateOf {
+        (list.firstVisibleItemIndex - sectionOffset).coerceIn(0, navigation.lastIndex.coerceAtLeast(0))
+    } }
+    val active by remember { derivedStateOf { !list.isScrollInProgress && list.layoutInfo.visibleItemsInfo.any { it.key == "hero" } } }
+    val body: @Composable () -> Unit = { BoxWithConstraints(Modifier.fillMaxSize()) {
+        val viewportHeight = maxHeight
+        val unit = LocalStudioScale.current
+        // 手机下拉由刷新容器处理，不能再叠加列表边界拉伸及其松手回弹。
+        LazyColumn(Modifier.fillMaxSize().testTag("home-feed"), state = list, overscrollEffect = edgeEffect,
+            contentPadding = PaddingValues(bottom = if (wide) 0.dp else 90.dp)) {
+            if (!wide) item("brand", contentType = "brand") { StudioHomeHeader(onSearch, onHistory) }
+            if (featured.isNotEmpty()) item("hero", contentType = "hero") {
+                if (wide) StudioTvHero(savedIds, featured, active, viewportHeight, onMovie, onPlay, onFavorite,
+                    onTop = { scope.launch { list.scrollToItem(0) } },
+                    onFocused = { lastFocusedCard = null })
+                else MobileFeaturedPager(featured, active, savedIds, onMovie, onPlay, onFavorite)
+            }
+            if (!wide && navigation.isNotEmpty()) item("anchors", contentType = "anchors") {
+                LazyRow(Modifier.padding(bottom = 18.dp).testTag("home-category-navigation"), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    itemsIndexed(navigation, key = { _, shelf -> shelf.key }) { index, shelf ->
+                        FocusButton(shelf.title, selected = index == selectedAnchor, compact = true,
+                            modifier = Modifier.testTag("home-anchor:${shelf.key}"), onClick = {
+                                scope.launch { if (effects) list.animateScrollToItem(sectionOffset + index) else list.scrollToItem(sectionOffset + index) }
+                            })
+                    }
+                }
+            }
+            items(state.home.shelves, key = { "shelf:${it.key}" }, contentType = { "shelf" }) { shelf ->
+                val category = shelf.categoryId.takeIf { shelf.isCategory }.orEmpty()
+                if (wide) {
+                    val remote = LocalTvMode.current || LocalRemoteControls.current
+                    val moreFocus = remember { FocusRequester() }
+                    var moreRequested by remember { mutableStateOf(false) }
+                    var moreFocused by remember { mutableStateOf(false) }
+                    LaunchedEffect(moreRequested, category) {
+                        if (moreRequested && category.isNotBlank()) {
+                            withFrameNanos { }
+                            moreFocus.requestFocus()
+                            moreRequested = false
+                        }
+                    }
+                    Column(Modifier.padding(start = widePageGutter(unit), end = widePageGutter(unit), top = (40 * unit).dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(shelf.title, Modifier.weight(1f), color = Color.White, fontSize = (36 * unit).sp, fontWeight = FontWeight.Bold)
+                            if (category.isNotBlank()) FocusButton("查看全部",
+                                Modifier.focusProperties { canFocus = !remote || moreRequested || moreFocused }
+                                    .onFocusChanged {
+                                        moreFocused = it.isFocused
+                                        if (it.isFocused) lastFocusedCard = null
+                                    },
+                                requester = moreFocus, compact = true, onClick = { onCategory(category) })
+                        }
+                        val shelfScroll = rememberLazyListState()
+                        val focusGutter = posterFocusGutter()
+                        LazyRow(state = shelfScroll, contentPadding = PaddingValues(horizontal = focusGutter, vertical = maxOf((20 * unit).dp, focusGutter)), horizontalArrangement = Arrangement.spacedBy((44 * unit).dp)) {
+                            itemsIndexed(shelf.movies, key = { _, movie -> movie.id }, contentType = { _, _ -> "poster" }) { index, movie ->
+                                val card = remember(shelf.key, movie.id) { shelf.key to movie.id }
+                                val restoresFocus by remember(card, state.server) { derivedStateOf { lastFocusedCard == card } }
+                                MovieCard(movie, Modifier.width((260 * unit).dp).then(
+                                    if (cardReturnFocus != null && restoresFocus) Modifier.focusRequester(cardReturnFocus) else Modifier
+                                ).onPreviewKeyEvent { event ->
+                                    if (!remote || category.isBlank() || event.type != KeyEventType.KeyDown || event.key != Key.DirectionUp) false
+                                    else {
+                                        val layout = shelfScroll.layoutInfo
+                                        val rightmost = layout.visibleItemsInfo.lastOrNull {
+                                            it.offset >= layout.viewportStartOffset && it.offset + it.size <= layout.viewportEndOffset
+                                        }?.index ?: layout.visibleItemsInfo.lastOrNull()?.index
+                                        if (index == rightmost) {
+                                            moreRequested = true
+                                            true
+                                        } else false
+                                    }
+                                }, onFocused = { if (pageActive && cardReturnFocus != null) lastFocusedCard = card },
+                                    onClick = { onMovie(movie) })
+                            }
+                        }
+                    }
+                } else Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 22.dp)) {
+                    StudioSection(shelf.title,
+                        if (category.isNotBlank()) "查看全部 >" else null, { onCategory(category) })
+                    if (!shelf.isCategory) LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+                        items(shelf.movies, key = { it.id }) { movie -> MovieCard(movie, Modifier.width(112.dp), onClick = { onMovie(movie) }) }
+                    } else shelf.movies.take(6).chunked(3).forEach { row ->
+                        Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            row.forEach { movie -> MovieCard(movie, Modifier.weight(1f), onClick = { onMovie(movie) }) }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+            }
+            if (featured.isEmpty() && state.home.shelves.none { it.movies.isNotEmpty() } && !state.busy) item { PageEmptyState("home", "这里还没有影片", "暂无推荐内容", Modifier.fillParentMaxHeight(if (wide) 1f else .8f)) { FocusButton("刷新", onClick = onRefresh) } }
+        }
+    } }
+    if (wide) body() else PullToRefreshBox(isRefreshing = state.busy, onRefresh = onRefresh) { body() }
+}
+
+@Composable
+fun StudioHomeHeader(onSearch: () -> Unit) = StudioHomeHeader(onSearch, {})
+
+@Composable
+fun StudioHomeHeader(onSearch: () -> Unit, onHistory: () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(64.dp).testTag("home-header").padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        BrandSignature(36.dp)
+        Spacer(Modifier.weight(1f))
+        RoundControl("观看历史", "history", onHistory)
+        RoundControl("搜索", "search", onSearch)
+    }
+}
+
+@Composable
+private fun HeroActions(movie: Movie, saved: Boolean, onPlay: (Movie) -> Unit, onFavorite: (Movie) -> Unit,
+    scale: Float? = null, onFocus: () -> Unit = {}, canAct: () -> Boolean = { true }) {
+    val button = if (scale == null) Modifier.fillMaxHeight() else Modifier.onFocusChanged { if (it.isFocused) onFocus() }
+    val size = scale?.let { (26 * it).sp }
+    fun inset(horizontal: Int, mobile: Int) = if (scale == null) PaddingValues(horizontal = mobile.dp)
+        else PaddingValues(horizontal = (horizontal * scale).dp, vertical = (14 * scale).dp)
+    FocusButton("▶ 立即播放", button, primary = true, compact = true, fontSize = size,
+        padding = inset(32, 15), onClick = { if (canAct()) onPlay(movie) })
+    FavoriteButton(saved, button, fontSize = size, padding = inset(28, 14),
+        backgroundColor = if (scale == null) Color.White.copy(alpha = .16f) else null,
+        onClick = { if (canAct()) onFavorite(movie) })
+}
+
+@Composable
+private fun MobileFeaturedPager(movies: List<Movie>, active: Boolean, favorites: Set<String>, onMovie: (Movie) -> Unit,
+    onPlay: (Movie) -> Unit, onFavorite: (Movie) -> Unit) {
+    if (movies.isEmpty()) return
+    key(remember(movies) { movies.map { it.id to it.backdrop.ifBlank { it.picture } } }) {
+        val initial = if (movies.size > 1) (Int.MAX_VALUE / 2).let { it - it.mod(movies.size) } else 0
+        val pager = rememberPagerState(initialPage = initial) { if (movies.size > 1) Int.MAX_VALUE else 1 }
+        val selected = pager.settledPage
+        val offset = (pager.currentPage - selected) + pager.currentPageOffsetFraction
+        val moving = pager.isScrollInProgress
+        val dragged by pager.interactionSource.collectIsDraggedAsState()
+        val interactions = remember { MutableInteractionSource() }
+        val pressed by interactions.collectIsPressedAsState()
+        val scope = rememberCoroutineScope()
+        val loaded = rememberHeroAutoAdvance(movies, active, { pager.settledPage },
+            { pressed || dragged || pager.isScrollInProgress }, 4_000) { page ->
+            scope.launch { pager.animateScrollToPage(page + 1, animationSpec = tween(420)) }
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 18.dp).heightIn(max = 320.dp).aspectRatio(1.56f)) {
+            val cardWidth = (maxWidth * .80f).coerceAtLeast(minOf(maxWidth, 272.dp))
+            HorizontalPager(pager, Modifier.fillMaxSize().testTag("home-carousel"), pageSize = PageSize.Fixed(cardWidth),
+                contentPadding = PaddingValues(horizontal = (maxWidth - cardWidth) / 2),
+                pageSpacing = 10.dp, beyondViewportPageCount = 1, key = { it }) { page ->
+                val movie = movies[page.mod(movies.size)]
+                val center = page == selected
+                val distance = kotlin.math.abs(page - selected - offset).coerceIn(0f, 1f)
+                Box(Modifier.width(cardWidth).fillMaxHeight().graphicsLayer {
+                    scaleY = 1f - distance * .13f
+                    scaleX = 1f - distance * .025f
+                    alpha = 1f - distance * .32f
+                }.clip(RoundedCornerShape(25.dp)).background(posterGradient(movie))
+                    .testTag("hero-card:${page - initial}").clickable(interactionSource = interactions, indication = null, role = Role.Button) {
+                        if (center) { if (!moving) onMovie(movie) }
+                        else scope.launch { pager.animateScrollToPage(page, animationSpec = tween(420)) }
+                    }) {
+            if (movie.backdrop.ifBlank { movie.picture }.isNotBlank()) {
+                StudioPoster(movie, Modifier.fillMaxSize(), backdrop = true, size = PosterSize.BACKDROP, onResult = { loaded[movie.id] = true })
+            } else {
+                Box(Modifier.fillMaxSize().background(posterGradient(movie)))
+                LaunchedEffect(movie.id) { loaded[movie.id] = true }
+                Box(Modifier.align(Alignment.TopEnd).offset(x = 20.dp, y = (-20).dp).size(200.dp)
+                    .background(Brush.radialGradient(listOf(Mint.copy(alpha = .45f), Color.Transparent))))
+                Box(Modifier.align(Alignment.BottomStart).offset(x = 10.dp, y = (-10).dp).size(160.dp)
+                    .background(Brush.radialGradient(listOf(Color(0x59AF52DE), Color.Transparent))))
+            }
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .4f to Color.Black.copy(alpha = .25f), .85f to Color.Black.copy(alpha = .92f), 1f to Color.Black.copy(alpha = .92f))))
+            val tag = movie.cardBadge.ifBlank { movie.subTitle.takeIf { it.contains("独播") || it.contains("首播") }.orEmpty() }
+            if (tag.isNotBlank()) StudioBadge(tag, Modifier.align(Alignment.TopStart).padding(12.dp), orange = true)
+            if (movies.size > 1) Row(Modifier.align(Alignment.TopEnd).padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                repeat(minOf(movies.size, 8)) { index ->
+                    val current = index == page.mod(movies.size).mod(8)
+                    Box(Modifier.size(if (current) 16.dp else 5.dp, 5.dp).clip(RoundedCornerShape(4.dp))
+                        .background(Color.White.copy(if (current) .95f else .45f)))
+                }
+            }
+            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp)) {
+                Text(movie.name, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOf(movie.category, movie.score.takeIf { it.isNotBlank() }?.let { "评分 $it" }.orEmpty(), movie.year).filter(String::isNotBlank).joinToString(" · "),
+                    Modifier.padding(top = 3.dp, bottom = 8.dp), color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(Modifier.height(34.dp).graphicsLayer { alpha = (1f - distance).coerceIn(0f, 1f) }
+                    .then(if (!center) Modifier.clearAndSetSemantics { } else Modifier), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HeroActions(movie, movie.id in favorites, onPlay, onFavorite, canAct = { center && !moving })
+                }
+            }
+        }
+    }
+    } }
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@Composable
+private fun StudioTvHero(savedIds: Set<String>, featured: List<Movie>, active: Boolean, viewportHeight: androidx.compose.ui.unit.Dp,
+    onMovie: (Movie) -> Unit, onPlay: (Movie) -> Unit, onFavorite: (Movie) -> Unit, onTop: () -> Unit, onFocused: () -> Unit) {
+    val unit = LocalStudioScale.current
+    val remote = LocalTvMode.current || LocalRemoteControls.current
+    val rail = featured
+    val railState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val requesters = remember(rail) { rail.map { FocusRequester() } }
+    val startup = LocalStartupHeroFocus.current
+    val television = LocalTvMode.current
+    val pageActive = LocalPageActive.current
+    val view = androidx.compose.ui.platform.LocalView.current
+    var firstMeasured by remember(requesters) { mutableStateOf(false) }
+    LaunchedEffect(startup != null, television, pageActive, firstMeasured) {
+        if (startup != null && television && pageActive && firstMeasured) {
+            if (view.isInTouchMode) view.requestFocusFromTouch()
+            withFrameNanos { }
+            if (runCatching { requesters.first().requestFocus() }.getOrDefault(false)) startup()
+        }
+    }
+    val preferred = LocalPreferredContentFocus.current
+    var focusedIndex by remember(rail) { mutableIntStateOf(0) }
+    var selectedIndex by remember(rail) { mutableIntStateOf(0) }
+    val movie = rail[selectedIndex.coerceIn(0, rail.lastIndex)]
+    val dragged by railState.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(railState, rail) {
+        var touched = false
+        snapshotFlow { dragged }.collect { dragging ->
+            if (dragging) touched = true else if (touched) {
+                snapshotFlow { !railState.isScrollInProgress }.first { it }
+                selectedIndex = railState.firstVisibleItemIndex.coerceIn(rail.indices)
+                touched = false
+            }
+        }
+    }
+    var focused by remember { mutableStateOf(false) }
+    val completed = rememberHeroAutoAdvance(rail, active, { selectedIndex }, { focused || railState.isScrollInProgress }, 6_000) { before ->
+        selectedIndex = (before + 1).mod(rail.size)
+        scope.launch { railState.animateScrollToItem(selectedIndex) }
+    }
+    val heroScale = minOf(unit, viewportHeight.value / 900f)
+    val backdrop = remember(movie) { HomeBackdrop(movie) { completed[movie.id] = true } }
+    val thumbnailsHeight = (160 * heroScale).dp
+    BoxWithConstraints(Modifier.fillMaxWidth().height(viewportHeight).testTag("tv-integrated-hero")
+        .pointerInput(rail) {
+            var drag = 0f
+            detectHorizontalDragGestures(onDragStart = { drag = 0f }, onDragEnd = {
+                if (kotlin.math.abs(drag) > 32.dp.toPx()) {
+                    selectedIndex = (selectedIndex + if (drag < 0) 1 else rail.lastIndex).mod(rail.size)
+                    scope.launch { railState.animateScrollToItem(selectedIndex) }
+                }
+            }) { change, amount -> change.consume(); drag += amount }
+        }) {
+        HomeBackground(backdrop, Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().testTag("tv-hero-background-action").semantics { contentDescription = "查看${movie.name}详情" }
+            .focusProperties { canFocus = !remote }
+            .clickable(role = Role.Button) { onMovie(movie) })
+        val infoHeight = (410 * heroScale).dp
+        val infoTop = ((maxHeight - thumbnailsHeight - infoHeight) / 2).coerceAtLeast((96 * heroScale).dp)
+        Column(Modifier.align(Alignment.TopStart).padding(start = (48 * heroScale).dp, top = infoTop)
+            .fillMaxWidth(.7f)) {
+            if (movie.cardBadge.isNotBlank()) StudioBadge(movie.cardBadge, orange = true, fontSize = (18 * heroScale).toInt().coerceAtLeast(10))
+            Text(movie.name, Modifier.padding(top = (16 * heroScale).dp, bottom = (16 * heroScale).dp),
+                fontSize = (64 * heroScale).sp, lineHeight = (72 * heroScale).sp, fontWeight = FontWeight.Black, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            FlowRow(Modifier.padding(bottom = (16 * heroScale).dp), horizontalArrangement = Arrangement.spacedBy((16 * heroScale).dp),
+                verticalArrangement = Arrangement.spacedBy((8 * heroScale).dp)) {
+                if (movie.score.isNotBlank()) Text("${movie.score}分", color = StudioColors.Gold, fontSize = (26 * heroScale).sp, fontWeight = FontWeight.Bold)
+                listOf(movie.year, movie.area, movie.category).filter(String::isNotBlank).forEach { value ->
+                    Text(value, color = Color.White.copy(alpha = .8f), fontSize = (24 * heroScale).sp)
+                }
+            }
+            Text(movie.description.ifBlank { movie.subTitle.ifBlank { "暂无简介" } },
+                Modifier.fillMaxWidth().height((84 * heroScale).dp).padding(bottom = (16 * heroScale).dp).testTag("tv-hero-synopsis"), color = Muted, fontSize = (24 * heroScale).sp,
+                lineHeight = (34 * heroScale).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOf(movie.director.takeIf(String::isNotBlank)?.let { "导演：$it" }.orEmpty(), movie.actor.takeIf(String::isNotBlank)?.let { "主演：$it" }.orEmpty())
+                    .filter(String::isNotBlank).joinToString("  ·  "), Modifier.height((46 * heroScale).dp).padding(bottom = (20 * heroScale).dp),
+                color = Color.White.copy(alpha = .55f), fontSize = (21 * heroScale).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.onPreviewKeyEvent { event ->
+                if (remote && event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) { onTop(); true } else false
+            }, horizontalArrangement = Arrangement.spacedBy((20 * heroScale).dp)) {
+                HeroActions(movie, movie.id in savedIds, onPlay, onFavorite, heroScale, onFocus = { onFocused() })
+            }
+        }
+        val density = LocalDensity.current
+        val cardWidth = thumbnailsHeight * 16 / 9
+        val gap = (20 * heroScale).dp
+        val horizontalPadding = (32 * heroScale).dp
+        val verticalPadding = (16 * heroScale).dp
+        val stridePx = with(density) { (cardWidth + gap).toPx() }
+        val cardPx = with(density) { cardWidth.toPx() }
+        val paddingPx = with(density) { horizontalPadding.toPx() }
+        val frameIndex by animateFloatAsState(focusedIndex.toFloat(), tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "heroFocusPosition")
+        var focusScroll by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+        val controlledBringIntoView = remember { object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = 0f
+        } }
+        val defaultBringIntoView = LocalBringIntoViewSpec.current
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(thumbnailsHeight + (40 * heroScale).dp).clipToBounds()) {
+        CompositionLocalProvider(LocalBringIntoViewSpec provides if (remote) controlledBringIntoView else defaultBringIntoView) {
+        LazyRow(Modifier.fillMaxSize()
+            .testTag("tv-hero-thumbnails").onFocusChanged { focused = it.hasFocus }.onPreviewKeyEvent { event ->
+                val step = when (event.key) { Key.DirectionRight -> 1; Key.DirectionLeft -> -1; else -> 0 }
+                val next = focusedIndex + step
+                if (event.type == KeyEventType.KeyDown && step != 0 && next in rail.indices) {
+                    focusedIndex = next; selectedIndex = next
+                    focusScroll?.cancel()
+                    focusScroll = scope.launch {
+                        val center = ((railState.layoutInfo.viewportSize.width - cardPx) / 2).roundToInt()
+                        if (railState.layoutInfo.visibleItemsInfo.none { it.index == next }) {
+                            railState.scrollToItem(next, -center)
+                            withFrameNanos { }
+                        }
+                        requesters[next].requestFocus()
+                        val scroll = railState.firstVisibleItemIndex * stridePx + railState.firstVisibleItemScrollOffset
+                        val delta = paddingPx + next * stridePx - scroll - center
+                        if ((step > 0 && delta > 0) || (step < 0 && delta < 0 && scroll > 0))
+                            railState.animateScrollBy(delta, tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                    }
+                    true
+                } else false
+            }.focusGroup(), state = railState,
+            contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = verticalPadding),
+            horizontalArrangement = Arrangement.spacedBy(gap)) {
+            itemsIndexed(rail, key = { _, card -> card.id }) { index, card ->
+                Box(Modifier.then(rememberPageFocus("hero:" + card.id)).width(cardWidth).height(thumbnailsHeight)
+                    .then(if (index == 0) Modifier.onGloballyPositioned { firstMeasured = it.isAttached } else Modifier)
+                    .focusRequester(requesters[index])
+                    .then(if (index == selectedIndex && preferred != null) Modifier.focusRequester(preferred) else Modifier)
+                    .onFocusChanged {
+                        if (it.isFocused) { onFocused(); focusedIndex = index; selectedIndex = index }
+                    }
+                    .clip(RoundedCornerShape((12 * heroScale).dp)).border(if (index == selectedIndex) 1.5.dp else .5.dp,
+                        if (index == selectedIndex) Mint else Color.White.copy(alpha = .2f), RoundedCornerShape((12 * heroScale).dp))
+                    .clickable(role = Role.Button) { onMovie(card) }) {
+                    StudioPoster(card, Modifier.fillMaxSize(), true, PosterSize.WIDE_CARD)
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .8f)))))
+                    Text(card.name, Modifier.align(Alignment.BottomStart).padding((12 * heroScale).dp), color = Color.White,
+                        fontSize = (22 * heroScale).sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        }
+        if (remote && focused) Box(Modifier.offset {
+            val scroll = railState.firstVisibleItemIndex * stridePx + railState.firstVisibleItemScrollOffset
+            IntOffset((paddingPx + frameIndex * stridePx - scroll).roundToInt(), with(density) { verticalPadding.roundToPx() })
+        }.size(cardWidth, thumbnailsHeight).border(3.dp, Color.White, RoundedCornerShape((12 * heroScale).dp))
+            .testTag("tv-hero-focus-frame"))
+        }
+    }
+}
+
+internal data class HomeBackdrop(val movie: Movie, val onResult: (Boolean) -> Unit)
+
+@Composable
+internal fun HomeBackground(backdrop: HomeBackdrop, modifier: Modifier = Modifier) {
+    Box(modifier.testTag("home-full-background")) {
+        Crossfade(backdrop.movie, Modifier.fillMaxSize(), animationSpec = tween(280), label = "homeBackground") { movie ->
+            StudioPoster(movie, Modifier.fillMaxSize(), true, PosterSize.BACKDROP,
+                onResult = { if (movie.id == backdrop.movie.id) backdrop.onResult(it) })
+        }
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = .72f), Color.Black.copy(alpha = .22f), Color.Transparent))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to StudioColors.Television.copy(alpha = .8f),
+            .25f to Color.Transparent, .65f to Color.Transparent, 1f to StudioColors.Television)))
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
+            0f to StudioColors.Television, .15f to Color.Transparent)))
+    }
+}

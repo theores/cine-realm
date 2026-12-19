@@ -1,0 +1,17 @@
+.gradle/
+.kotlin/
+.idea/
+**/build/
+local.properties
+*.iml
+*.jks
+*.keystore
+*.p12
+*.pfx
+.env
+__pycache__/
+.artifacts/
+.codex-attachments/
+.vscode/
+handoff-*.md
+.tools/

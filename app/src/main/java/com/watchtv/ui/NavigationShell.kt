@@ -1,0 +1,328 @@
+package com.watchtv.ui
+
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.drawscope.translate
+import android.content.Context
+import android.net.ConnectivityManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.watchtv.AppState
+import com.watchtv.Screen
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val mainTabs = listOf(Triple(Screen.HOME, "首页", "home"), Triple(Screen.LIBRARY, "片库", "library"),
+    Triple(Screen.LIVE, "直播", "live"), Triple(Screen.MINE, "我的", "profile"))
+private val wideTabs = listOf(Triple(Screen.SEARCH, "搜索", "search"), Triple(Screen.HISTORY, "历史", "history")) + mainTabs
+private val glassRim = Brush.verticalGradient(listOf(Color(0x66ffffff), Color(0x18ffffff)))
+private val selectionGlass = Brush.verticalGradient(listOf(Color(0x39ffffff), Color(0x1affffff)))
+
+@Composable
+private fun tabPosition(index: Int) = animateFloatAsState(index.coerceAtLeast(0).toFloat(),
+    if (LocalInteractionEffects.current) androidx.compose.animation.core.spring(dampingRatio = .86f, stiffness = 480f)
+    else androidx.compose.animation.core.snap(), label = "selectedTab")
+
+@Composable
+private fun TabLabel(icon: String, label: String, active: Boolean, scale: Float = 1f) {
+    val tint = if (active) Color(0xff78caff) else Color(0xffc3c6d2)
+    NavIcon(icon, tint, Modifier.size((23 * scale).dp))
+    Text(label, Modifier.padding(top = (3 * scale).dp), color = tint, maxLines = 1,
+        fontSize = (11 * scale).sp, lineHeight = (13 * scale).sp, fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
+fun MobileShell(screen: Screen, onNavigate: (Screen) -> Unit, onSearch: () -> Unit, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize()) {
+        val blur = android.os.Build.VERSION.SDK_INT >= 31 && androidx.compose.ui.platform.LocalView.current.isHardwareAccelerated
+        val scene = if (blur) rememberGraphicsLayer() else null
+        Box(Modifier.fillMaxSize().then(if (scene == null) Modifier else Modifier.drawWithContent {
+            val page = this
+            scene.record { page.drawContent() }
+            drawLayer(scene)
+        })) { content() }
+        val shape = RoundedCornerShape(33.dp)
+        val tint = remember(blur) { Brush.verticalGradient(if (blur)
+            listOf(Color(0x84333b4c), Color(0xad111520)) else listOf(Color(0xcf292f3e), Color(0xdf131824))) }
+        Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = 18.dp, vertical = 10.dp)
+            .widthIn(max = 470.dp).fillMaxWidth().height(66.dp).testTag("primary-navigation")
+            .clip(shape).border(.8.dp, glassRim, shape)) {
+            // Replay the page behind the tab bar only. Never capture the tab bar itself.
+            if (scene != null) Box(Modifier.matchParentSize().graphicsLayer {
+                renderEffect = BlurEffect(16.dp.toPx(), 16.dp.toPx(), TileMode.Clamp)
+            }.drawBehind {
+                translate((size.width - scene.size.width) / 2, size.height + 10.dp.toPx() - scene.size.height) {
+                    drawLayer(scene)
+                }
+            })
+            BoxWithConstraints(Modifier.fillMaxSize().background(tint).padding(5.dp)) {
+            val tabs = mainTabs
+            val tabWidth = maxWidth / tabs.size
+            val index = tabs.indexOfFirst { it.first == screen }.coerceAtLeast(0)
+            val position by tabPosition(index)
+            Box(Modifier.offset { androidx.compose.ui.unit.IntOffset((tabWidth * position).roundToPx(), 0) }
+                .width(tabWidth).fillMaxHeight().clip(RoundedCornerShape(30.dp))
+                .background(selectionGlass))
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                tabs.forEach { (route, label, icon) ->
+                    val active = screen == route
+                    Column(Modifier.weight(1f).fillMaxHeight().pressMotion().clip(RoundedCornerShape(28.dp))
+                        .semantics { selected = active }.clickable(role = Role.Tab) { onNavigate(route) },
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        TabLabel(icon, label, active)
+                    }
+                }
+            }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun TvShell(state: AppState, onNavigate: (Screen) -> Unit, onExit: () -> Unit,
+    remoteControls: Boolean = true, restoresPageFocus: Boolean = false,
+    requestStartupHero: () -> Boolean = { true }, onStartupHero: () -> Unit = {}, content: @Composable () -> Unit) {
+    val homeFocus = remember { FocusRequester() }
+    val contentFocus = remember { FocusRequester() }
+    val preferred = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    var pending by remember { mutableStateOf<Job?>(null) }
+    var pendingRoute by remember { mutableStateOf<Screen?>(null) }
+    var railFocused by remember { mutableStateOf(true) }
+    var activeFocus by remember { mutableStateOf(homeFocus) }
+    val menuFocus = remember { { activeFocus.requestFocus(); Unit } }
+    var exitDialog by remember { mutableStateOf(false) }
+    var startupConsumed by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val consumeStartup = { startupConsumed = true; onStartupHero() }
+    val navigate by rememberUpdatedState<(Screen) -> Unit>({ route -> consumeStartup(); onNavigate(route) })
+    val currentScreen by rememberUpdatedState(state.screen)
+    val television = LocalTvMode.current
+    val startupHero = television && !startupConsumed && state.screen == Screen.HOME && requestStartupHero()
+    val hasHero = state.home.banners.isNotEmpty() || state.home.shelves.firstOrNull()?.movies?.isNotEmpty() == true
+    LaunchedEffect(remoteControls) {
+        if (remoteControls && !state.restoringNavigation && !(startupHero && hasHero) && (restoresPageFocus || state.screen != Screen.SEARCH)) {
+            withFrameNanos { }
+            runCatching { activeFocus.requestFocus() }
+        }
+    }
+    DisposableEffect(remoteControls) { onDispose { pending?.cancel(); pendingRoute = null } }
+    BackHandler(enabled = remoteControls || state.screen != Screen.HOME) {
+        if (!remoteControls) navigate(Screen.HOME)
+        else if (!railFocused) activeFocus.requestFocus() else exitDialog = true
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val unit = LocalStudioScale.current
+        val home = state.screen == Screen.HOME
+        val viewportHeight = maxHeight
+        Row(Modifier.fillMaxSize().background(StudioColors.Television)) {
+            Column(Modifier.width(maxOf(74.dp, (160 * unit).dp)).fillMaxHeight().testTag("primary-navigation")
+                .onFocusChanged { railFocused = it.hasFocus }.focusGroup()
+                .onPreviewKeyEvent {
+                    if (remoteControls && it.type == KeyEventType.KeyDown && it.key == Key.DirectionRight) {
+                        val target = pendingRoute ?: currentScreen
+                        val changingPage = target != currentScreen
+                        pending?.cancel()
+                        pendingRoute = null
+                        if (changingPage) navigate(target)
+                        scope.launch {
+                            withFrameNanos { }
+                            if (changingPage) withFrameNanos { }
+                            if (currentScreen == target && railFocused) {
+                                val enteredHome = target == Screen.HOME && !restoresPageFocus &&
+                                    runCatching { preferred.requestFocus() }.getOrDefault(false)
+                                if (!enteredHome) contentFocus.requestFocus()
+                            }
+                        }
+                        true
+                    } else false
+                }.verticalScroll(rememberScrollState()).heightIn(min = viewportHeight)
+                .padding(horizontal = maxOf(6.dp, (16 * unit).dp), vertical = (14 * unit).dp),
+                verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                val capsule = RoundedCornerShape(50)
+                val gap = (8 * unit).dp
+                val itemHeight = minOf(maxOf(46.dp, (107 * unit).dp),
+                    ((viewportHeight - (196 * unit).dp) / wideTabs.size).coerceAtLeast(44.dp))
+                val position by tabPosition(wideTabs.indexOfFirst { it.first == state.screen })
+                Column(Modifier.fillMaxWidth().clip(capsule)
+                    .background(Brush.verticalGradient(listOf(Color(0xc12d3547), Color(0x921b202e))))
+                    .border(.8.dp, glassRim, capsule).padding(horizontal = (8 * unit).dp, vertical = (14 * unit).dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    BrandMark((76 * unit).dp, Modifier.padding(top = (6 * unit).dp), com.watchtv.BuildConfig.NAME)
+                    Spacer(Modifier.height((18 * unit).dp))
+                    Box {
+                        Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(0, ((itemHeight + gap) * position).roundToPx()) }
+                            .fillMaxWidth().height(itemHeight).clip(capsule).background(selectionGlass))
+                        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                            wideTabs.forEach { (route, label, icon) ->
+                                val requester = if (route == Screen.HOME) homeFocus else remember(route) { FocusRequester() }
+                                val active = state.screen == route
+                                if (active) SideEffect { activeFocus = requester }
+                                val action = { navigate(route) }
+                                TvMenuItem(label, icon, active, unit, itemHeight, requester,
+                                    onFocus = {
+                                        pending?.cancel()
+                                        pendingRoute = route.takeIf { remoteControls && it != currentScreen }
+                                        if (pendingRoute != null) pending = scope.launch {
+                                            // 同一帧的方向键只提交最后一个焦点位置。
+                                            withFrameNanos { }
+                                            pendingRoute = null
+                                            if (railFocused && route != currentScreen) navigate(route)
+                                        }
+                                    }, onClick = { pending?.cancel(); pendingRoute = null; action() })
+                            }
+                        }
+                    }
+                }
+            }
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                Box(Modifier.fillMaxSize().then(if (restoresPageFocus) Modifier else Modifier.tvPagePadding(home, unit))
+                    .focusRequester(contentFocus).focusProperties { this.onExit = { if (remoteControls && requestedFocusDirection == FocusDirection.Left) activeFocus.requestFocus() } }.focusGroup()) {
+                    CompositionLocalProvider(LocalPreferredContentFocus provides preferred, LocalMenuFocus provides menuFocus,
+                        LocalStartupHeroFocus provides consumeStartup.takeIf { startupHero }) { content() }
+                }
+                TvTopBar(state)
+            }
+        }
+    }
+    if (exitDialog) StudioExitDialog(onDismiss = { exitDialog = false }, onExit = {
+        exitDialog = false
+        onExit()
+    })
+}
+
+internal fun widePageGutter(unit: Float) = (48 * unit).dp
+
+internal fun Modifier.tvPagePadding(home: Boolean, unit: Float): Modifier =
+    if (home) this else padding(start = widePageGutter(unit), end = widePageGutter(unit),
+        top = (80 * unit).dp, bottom = (24 * unit).dp)
+
+@Composable
+internal fun StudioExitDialog(onDismiss: () -> Unit, onExit: () -> Unit) {
+    val continueFocus = remember { FocusRequester() }
+    val remote = LocalTvMode.current || LocalRemoteControls.current
+    val shape = RoundedCornerShape(24.dp)
+    var exitRequested by remember { mutableStateOf(false) }
+    AnimatedStudioDialog(onClose = {
+        onDismiss()
+        if (exitRequested) onExit()
+    }) { dismiss ->
+        Column(Modifier.widthIn(max = 500.dp).fillMaxWidth().testTag("app-exit-dialog")
+            .clip(shape).background(Brush.verticalGradient(listOf(Color(0xFF212B3D), StudioColors.Surface)))
+            .border(1.dp, StudioColors.Hairline, shape).padding(24.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Image(painterResource(com.watchtv.R.drawable.brand_logo), null, Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)))
+                Text("退出${com.watchtv.BuildConfig.NAME}？", Modifier.weight(1f).semantics { heading() }, color = Color.White,
+                    fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+                PopupCloseButton({ dismiss {} }, Modifier.offset(x = 8.dp, y = (-8).dp).align(Alignment.Top))
+            }
+            Spacer(Modifier.height(24.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FocusButton("继续观看", Modifier.weight(1f).heightIn(min = 48.dp)
+                    .then(if (remote) Modifier.focusProperties { canFocus = true } else Modifier), requester = continueFocus,
+                    primary = true, fontSize = 15.sp, onClick = { dismiss {} })
+                FocusButton("返回桌面", Modifier.weight(1f).heightIn(min = 48.dp), fontSize = 15.sp,
+                    backgroundColor = Color.White.copy(alpha = .08f), onClick = { dismiss { exitRequested = true } })
+            }
+            LaunchedEffect(remote) { if (remote) { withFrameNanos { }; continueFocus.requestFocus() } }
+        }
+    }
+}
+
+@Composable
+private fun TvMenuItem(label: String, icon: String, active: Boolean, unit: Float, height: androidx.compose.ui.unit.Dp, requester: FocusRequester,
+    onFocus: () -> Unit, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(50)
+    Column(Modifier.fillMaxWidth().height(height).pressMotion().focusRequester(requester)
+        .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() }
+        .clip(shape).remoteHighlight(focused, shape)
+        .semantics { selected = active }.clickable(role = Role.Tab, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        TabLabel(icon, label, active, (1.8f * unit).coerceIn(.85f, height.value / 44f))
+    }
+}
+
+@Composable
+internal fun TvTopBar(state: AppState = AppState(), onBack: (() -> Unit)? = null, title: String = "", requester: FocusRequester? = null) {
+    val unit = LocalStudioScale.current
+    Box(Modifier.fillMaxWidth().height(maxOf(42.dp, (70 * unit).dp)).testTag("tv-top-bar")) {
+        val tv = LocalTvMode.current
+        if (onBack != null || (tv && title.isNotBlank())) Row(Modifier.align(Alignment.TopStart).padding(start = (60 * unit).dp, top = (3 * unit).dp).fillMaxWidth(.75f),
+            verticalAlignment = Alignment.CenterVertically) {
+            val titleSize = maxOf(15f, 24 * unit).sp
+            if (onBack != null) CircularBackButton(onBack, requester = requester, size = maxOf(30.dp, (48 * unit).dp), titleSize = titleSize)
+            if (title.isNotBlank()) Text(title, Modifier.padding(start = if (onBack != null) (16 * unit).dp else 0.dp), color = Muted,
+                fontSize = titleSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        TvStatus(state, Modifier.align(Alignment.TopEnd).padding(top = (8 * unit).dp, end = (8 * unit).dp))
+    }
+}
+
+@Composable
+internal fun TvStatus(state: AppState, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var clock by remember { mutableStateOf("") }
+    var network by remember { mutableStateOf(false) }
+    LaunchedEffect(context) {
+        while (true) {
+            clock = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+            val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            network = if (android.os.Build.VERSION.SDK_INT >= 23) manager.activeNetwork != null else {
+                @Suppress("DEPRECATION")
+                manager.activeNetworkInfo?.isConnected == true
+            }
+            delay(30_000)
+        }
+    }
+    val unit = LocalStudioScale.current
+    Row(modifier.testTag("tv-status").clip(RoundedCornerShape((20 * unit).dp)).background(StudioColors.Television.copy(alpha = .6f))
+        .border(.5.dp, StudioColors.Subtle, RoundedCornerShape((20 * unit).dp))
+        .padding(horizontal = (16 * unit).dp, vertical = (6 * unit).dp),
+        horizontalArrangement = Arrangement.spacedBy((14 * unit).dp), verticalAlignment = Alignment.CenterVertically) {
+        NavIcon("wifi", if (network || LocalStudioClock.current != null) Muted else StudioColors.Tertiary, Modifier.size((22 * unit).dp))
+        Text(LocalStudioClock.current ?: clock, color = Muted, fontSize = (22 * unit).sp, fontWeight = FontWeight.SemiBold)
+    }
+}
