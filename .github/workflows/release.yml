@@ -44,6 +44,7 @@ jobs:
             awk -v v="$VERSION" '/^## /{p=($0=="## "v);next} p' CHANGELOG.md > dist/notes.md
             grep -q '[^[:space:]]' dist/notes.md
           fi
+      - uses: android-actions/setup-android@v3
       - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - name: Test default client
         if: github.event_name == 'push'
