@@ -351,7 +351,7 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
                 StudioSection("应用")
                 StudioGroup(Modifier.fillMaxWidth()) {
                     ProfileRow("应用设置", "settings", Color(0xff707682), click = onSettings)
-                    if (com.watchtv.BuildConfig.REPO.isNotBlank()) ProfileRow("检查更新", "refresh", StudioColors.Blue) { updater?.check(true) }
+                    if (com.watchtv.BuildConfig.REPO.isNotBlank() || com.watchtv.BuildConfig.LOCKED) ProfileRow("检查更新", "refresh", StudioColors.Blue) { updater?.check(true) }
                     ProfileRow("关于应用", "info", Color(0xff248b80), false, "v${com.watchtv.BuildConfig.VERSION_NAME}") { feedback = true }
                 }
             }

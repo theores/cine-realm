@@ -9,6 +9,17 @@ class AppUpdatesTest {
     private fun fixture() = JSONObject("""{"tag_name":"v1.2.3","body":"## Fix","assets":[
         {"name":"test.apk","browser_download_url":"https://github.com/owner/app/releases/download/v1.2.3/test.apk",
         "size":123,"digest":"sha256:${"a".repeat(64)}"}]}""")
+    @Test fun siteUpdatesStayOnConfiguredHost() {
+        val json = JSONObject().put("package", "app.test").put("version", "1.0.1").put("code", 1000001)
+            .put("sha256", "a".repeat(64)).put("size", 1024).put("url", "https://other.example")
+        fun checkSite() = parseSiteRelease(json, "https://site.example/", "app.test", 1000000)
+        assertEquals("https://site.example/api/client/download/1.0.1", checkSite()?.url)
+        assertNull(parseSiteRelease(json, "https://site.example", "app.test", 1000001))
+        json.put("package", "app.other")
+        assertTrue(runCatching { checkSite() }.isFailure)
+        assertNull(parseSiteRelease(JSONObject().put("empty", true), "", "", 0))
+    }
+
     @Test fun orderAndFilter() {
         assertEquals(1002003, releaseCode("1.2.3"))
         assertTrue(releaseCode("1.10.0") > releaseCode("1.9.99"))
