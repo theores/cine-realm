@@ -24,22 +24,15 @@ android {
     namespace = "com.watchtv"
     compileSdk = 35
     defaultConfig {
-        applicationId = setting("ID", "com.cinerealm.app")
+        applicationId = "com.cinerealm.app"
         minSdk = 21
         targetSdk = 35
         ndk.abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a"))
-        versionCode = setting("CODE").toIntOrNull() ?: (parts[0] * 1000000 + parts[1] * 1000 + parts[2])
+        versionCode = (parts[0] * 1000000 + parts[1] * 1000 + parts[2])
         versionName = releaseVersion
-        resValue("string", "app_name", setting("NAME", "映界"))
-        mapOf("NAME" to "映界", "REPO" to "theores/cine-realm", "SERVER" to "", "LIVE" to "",
-            "DECODER" to "AUTO", "ACCENT" to "#58B6FF").forEach { (key, fallback) ->
-            val value = setting(key, fallback)
-            require(value.none { it.code < 32 || it.code == 34 || it.code == 92 })
-            buildConfigField("String", key, "\"" + value + "\"")
-        }
-        listOf("LOCKED" to "false", "AUTOPLAY" to "true", "NEXT" to "true").forEach { (key, fallback) ->
-            buildConfigField("boolean", key, setting(key, fallback).toBooleanStrict().toString())
-        }
+        resValue("string", "app_name", "映界")
+        buildConfigField("String", "NAME", "\"映界\"")
+        buildConfigField("String", "REPO", "\"theores/cine-realm\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true; buildConfig = true }

@@ -59,11 +59,11 @@ class LocalStore(context: Context) {
         ServerConfig(origin, prefs.getString("key", "").orEmpty(), prefs.getInt("protocol", 3), prefs.getLong("activeViewer", 0))
     }
     var autoNext: Boolean
-        get() = prefs.getBoolean("autoNext", com.watchtv.BuildConfig.NEXT)
+        get() = prefs.getBoolean("autoNext", true)
         set(value) { prefs.edit().putBoolean("autoNext", value).apply() }
 
     var detailAutoPlay: Boolean
-        get() = prefs.getBoolean("detailAutoPlay", com.watchtv.BuildConfig.AUTOPLAY)
+        get() = prefs.getBoolean("detailAutoPlay", true)
         set(value) { prefs.edit().putBoolean("detailAutoPlay", value).apply() }
     var autoPreferLine: Boolean
         get() = prefs.getBoolean("autoPreferLine", true)
@@ -91,7 +91,7 @@ class LocalStore(context: Context) {
 
     var playerPreferences: PlayerPreferences
         get() = PlayerPreferences(
-            VideoDecoderMode.fromStored(prefs.getString("videoDecoderMode", com.watchtv.BuildConfig.DECODER)),
+            VideoDecoderMode.fromStored(prefs.getString("videoDecoderMode", "AUTO")),
             VideoFit.entries.firstOrNull { it.name == prefs.getString("videoFit", null) } ?: VideoFit.FIT,
             prefs.getInt("seekSeconds", 10).takeIf { it in playerSeekOptions } ?: 10,
             prefs.getFloat("playbackSpeed", 1f).takeIf { it in playerSpeedOptions } ?: 1f,

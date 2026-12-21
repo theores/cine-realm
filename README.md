@@ -7,7 +7,6 @@
 <p align="center">
   <a href="https://github.com/theores/cine-realm/releases/latest">下载 APK</a> ·
   <a href="docs/configuration.md">连接服务器</a> ·
-  <a href="https://github.com/theores/EcoHub/tree/cine-realm#readme">定制客户端</a> ·
   <a href="README_EN.md">English</a>
 </p>
 
@@ -51,7 +50,6 @@
 ```
 
 - [构建、签名与发布](docs/building.md)
-- [通过 EcoHub 管理定制客户端](docs/customization.md)
 - [更新日志](CHANGELOG.md) · [参与开发](CONTRIBUTING.md) · [隐私与权限](docs/privacy.md)
 
 ## 许可

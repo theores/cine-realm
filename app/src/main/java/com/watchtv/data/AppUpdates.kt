@@ -45,20 +45,6 @@ internal fun parseRelease(json: JSONObject, repo: String, installed: Int): Relea
     return Release(version, code, json.optString("body").take(16000), url, size, hash)
 }
 
-internal fun parseSiteRelease(json: JSONObject, origin: String, packageName: String, installed: Int): Release? {
-    if (json.optBoolean("empty")) return null
-    require(json.getString("package") == packageName)
-    val version = json.getString("version")
-    val code = releaseCode(version)
-    require(json.getInt("code") == code)
-    if (code <= installed) return null
-    val size = json.getLong("size")
-    val hash = json.getString("sha256")
-    require(size in 1L..250_000_000L && hash.matches(Regex("[0-9a-f]{64}")))
-    return Release(version, code, json.optString("notes").take(16000),
-        origin.trimEnd('/') + "/api/client/download/" + version, size, hash)
-}
-
 internal enum class Step { Checking, Current, Failed, Available, Downloading, Ready, Permission }
 internal data class UpdateState(val step: Step, val release: Release? = null, val progress: Int = 0, val message: String = "")
 
@@ -83,17 +69,13 @@ internal class AppUpdates(app: Application) : AndroidViewModel(app) {
     }
 
     fun check(manual: Boolean) {
-        val site = BuildConfig.LOCKED && BuildConfig.SERVER.isNotBlank()
-        if (!site && BuildConfig.REPO.isBlank()) return
         val now = System.currentTimeMillis()
         if (!manual && (BuildConfig.DEBUG || job?.isActive == true || state.value != null ||
                 now - prefs.getLong("last", 0) in 0 until 86_400_000L)) return
         close()
         if (manual) state.value = UpdateState(Step.Checking)
         val repo = BuildConfig.REPO
-        val request = if (site) Request.Builder()
-            .url(BuildConfig.SERVER.trimEnd('/') + "/api/client/latest").build()
-        else Request.Builder().url("https://api.github.com/repos/$repo/releases/latest")
+        val request = Request.Builder().url("https://api.github.com/repos/$repo/releases/latest")
             .header("Accept", "application/vnd.github+json").build()
         val pending = client.newCall(request)
         call = pending
@@ -102,9 +84,7 @@ internal class AppUpdates(app: Application) : AndroidViewModel(app) {
                 val result = withContext(Dispatchers.IO) {
                     pending.execute().use {
                         check(it.isSuccessful)
-                        val json = JSONObject(it.body!!.string())
-                        if (site) parseSiteRelease(json, BuildConfig.SERVER, BuildConfig.APPLICATION_ID, BuildConfig.VERSION_CODE)
-                        else parseRelease(json, repo, BuildConfig.VERSION_CODE)
+                        parseRelease(JSONObject(it.body!!.string()), repo, BuildConfig.VERSION_CODE)
                     }
                 }
                 prefs.edit().putLong("last", now).apply()

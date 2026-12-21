@@ -64,7 +64,7 @@ class LiveSourceViewModel(application: Application) : AndroidViewModel(applicati
         if (next == null) { viewModelScope.launch { reload() }; return }
         execute {
             val now = System.currentTimeMillis()
-            val cached = if (com.watchtv.BuildConfig.LIVE.isNotBlank()) null else withContext(Dispatchers.IO) { snapshots.channels(next, now) }
+            val cached = withContext(Dispatchers.IO) { snapshots.channels(next, now) }
             if (site !== next) return@execute
             if (cached != null) {
                 checkedAt = cached.first
@@ -84,8 +84,7 @@ class LiveSourceViewModel(application: Application) : AndroidViewModel(applicati
 
     private suspend fun updateSite(current: ViewerApi) {
         try {
-            val preset = com.watchtv.BuildConfig.LIVE
-            val list = if (preset.isBlank()) current.channels() else repository.fetch(preset)
+            val list = current.channels()
             if (site !== current) return
             checkedAt = System.currentTimeMillis()
             siteChannels = list

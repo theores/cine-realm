@@ -176,7 +176,6 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
     private var incomingLogin: LanLogin? = null
     internal fun viewerClient(config: ServerConfig, saved: String = ""): ViewerApi {
         val app = getApplication<Application>()
-        require(!BuildConfig.LOCKED || config.origin == rememberedServer()) { "此版本仅支持预设服务器" }
         val tv = usesTelevisionControls(app.resources.configuration, app.packageManager.hasTelevisionFeature())
         val brand = android.os.Build.BRAND.orEmpty().trim()
         val model = android.os.Build.MODEL.orEmpty().trim()
@@ -189,7 +188,6 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
     internal fun rememberServer(config: ServerConfig) = store.rememberOrigin(config.origin)
     internal fun receiveLan(input: LanLogin) {
         if (state.value.screen != Screen.SETUP || panel.value != null || state.value.viewer != null) return
-        if (BuildConfig.LOCKED && input.site.origin != rememberedServer()) { showAccount(rememberedServer()); return }
         incomingLogin = input
         showAccount(input.site.origin)
     }
@@ -384,16 +382,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         retry = ::startSaved
         mutable.update { it.copy(screen = Screen.STARTUP) }
         work {
-            val flags = getApplication<Application>().getSharedPreferences("preset", 0)
-            val savedConfig = withContext(Dispatchers.IO) { store.config }
-            val config = if (savedConfig == null && BuildConfig.SERVER.isNotBlank() && !flags.getBoolean("attempted", false)) {
-                flags.edit().putBoolean("attempted", true).apply()
-                val preset = ServerConfig.parse(BuildConfig.SERVER).copy(viewerId = -1L)
-                try {
-                    if (viewerClient(preset).privateSite()) null else preset.also { store.saveAccount(it) }
-                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (_: Exception) { null }
-            } else savedConfig
+            val config = withContext(Dispatchers.IO) { store.config }
             val localPreferences = withContext(Dispatchers.IO) { (store.detailAutoPlay to store.autoNext) }
             mutable.update { it.copy(detailAutoPlay = localPreferences.first, autoNext = localPreferences.second, autoPreferLine = store.autoPreferLine, playerClockMode = store.playerClockMode,
                 audioDecoderMode = store.audioDecoderMode, playerPreferences = store.playerPreferences, liveAutoSwitch = store.liveAutoSwitch, vodAutoSwitch = store.vodAutoSwitch, interactionEffects = store.interactionEffects) }
@@ -1093,8 +1082,6 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
     // Main.immediate may resume before the constructor returns. Initialize every dependency first.
     init {
         if (startOnCreate) {
-            if (BuildConfig.SERVER.isNotEmpty() && (store.loginOrigin.isBlank() || BuildConfig.LOCKED))
-                store.rememberOrigin(ServerConfig.parse(BuildConfig.SERVER).origin)
             store.config?.let {
                 if (store.loginOrigin.isBlank()) store.rememberOrigin(it.origin)
                 if (it.viewerId == 0L) store.disconnect()

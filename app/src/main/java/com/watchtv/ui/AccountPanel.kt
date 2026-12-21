@@ -110,7 +110,7 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
     fun back() {
         if (busy) return
         when (page) {
-            ViewerPage.LOGIN -> if (entry && !com.watchtv.BuildConfig.LOCKED) go(ViewerPage.SITE) else model.closeAccount()
+            ViewerPage.LOGIN -> if (entry) go(ViewerPage.SITE) else model.closeAccount()
             ViewerPage.SITE -> model.closeAccount()
             ViewerPage.REGISTER, ViewerPage.LIMIT -> go(ViewerPage.LOGIN)
             else -> model.back()
@@ -186,7 +186,7 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
             if (returning || input != null) checkServer(input)
         } else if (page == ViewerPage.DEVICES) loadDevices()
     }
-    BackHandler(enabled = busy || (signingIn && !(entry && (page == ViewerPage.SITE || (page == ViewerPage.LOGIN && com.watchtv.BuildConfig.LOCKED))))) { back() }
+    BackHandler(enabled = busy || (signingIn && !(entry && page == ViewerPage.SITE))) { back() }
     val form: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().then(if (signingIn && LocalWideMode.current) Modifier else Modifier.fillMaxHeight())) {
             if (signingIn) Row(Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -194,7 +194,7 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
                 if (page != ViewerPage.SITE || state.configured || LocalTvMode.current)
                     RoundControl("返回", "back", ::back)
                 Spacer(Modifier.weight(1f))
-                if (!com.watchtv.BuildConfig.LOCKED && (page == ViewerPage.LOGIN || page == ViewerPage.REGISTER))
+                if (page == ViewerPage.LOGIN || page == ViewerPage.REGISTER)
                     AccountAction("服务器地址", plain = true, enabled = !busy) {
                         name = ""; email = ""; invite = ""
                         go(ViewerPage.SITE)

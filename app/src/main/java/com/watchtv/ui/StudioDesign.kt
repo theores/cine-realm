@@ -31,7 +31,7 @@ object StudioColors {
     val Primary = Color(0xFFF6F7FC)
     val Secondary = Color(0xFFA1A6B3)
     val Tertiary = Color(0xFF9298AB)
-    val Blue = Color(0xFF000000L or com.watchtv.BuildConfig.ACCENT.drop(1).toLong(16))
+    val Blue = Color(0xFF58B6FF)
     val Gold = Color(0xFFFFD60A)
     val Orange = Color(0xFFFF9F0A)
     val Red = Color(0xFFFF453A)
