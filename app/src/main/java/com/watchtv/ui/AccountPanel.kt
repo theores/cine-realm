@@ -107,7 +107,10 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
         page = next
     }
     val entry = signingIn && !state.configured && !LocalTvMode.current
+    val activity = androidx.activity.compose.LocalActivity.current
+    val exitLogin = signingIn && model.boundOrigin != null && !state.configured && page == ViewerPage.LOGIN
     fun back() {
+        if (exitLogin) { activity?.finish(); return }
         if (busy) return
         when (page) {
             ViewerPage.LOGIN -> if (entry && model.boundOrigin == null) go(ViewerPage.SITE) else model.closeAccount()
@@ -191,11 +194,11 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
         Column(Modifier.fillMaxWidth().then(if (signingIn && LocalWideMode.current) Modifier else Modifier.fillMaxHeight())) {
             if (signingIn) Row(Modifier.fillMaxWidth().padding(top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                if (page != ViewerPage.SITE || state.configured || LocalTvMode.current)
+                if (exitLogin) AccountAction("退出应用", plain = true) { back() }
+                else if (page != ViewerPage.SITE || state.configured || LocalTvMode.current)
                     RoundControl("返回", "back", ::back)
                 Spacer(Modifier.weight(1f))
-                if (model.boundOrigin != null && signingIn) Text(model.boundOrigin, maxLines = 1)
-                else if (page == ViewerPage.LOGIN || page == ViewerPage.REGISTER)
+                if (model.boundOrigin == null && (page == ViewerPage.LOGIN || page == ViewerPage.REGISTER))
                     AccountAction("服务器地址", plain = true, enabled = !busy) {
                         name = ""; email = ""; invite = ""
                         go(ViewerPage.SITE)
@@ -338,7 +341,9 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
             }
         }
     }
-    if (signingIn) AccessLayout { form() }
+    if (signingIn) AccessLayout(side = if (model.boundOrigin != null && page == ViewerPage.LOGIN && site != null && !busy) {
+        { PairLogin(model, requireNotNull(site).config) { client -> task { model.connectAccount(client) } } }
+    } else null) { form() }
     else Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
         Box(Modifier.widthIn(max = 520.dp).padding(horizontal = 20.dp)) { form() }
     }

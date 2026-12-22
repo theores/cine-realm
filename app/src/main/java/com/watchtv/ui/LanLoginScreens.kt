@@ -103,8 +103,58 @@ private fun TvLoginCode(active: Boolean, refresh: Int, receive: (LanLogin) -> Un
 }
 
 @Composable
-internal fun ScanTv(state: AppState, active: Boolean, back: () -> Unit) {
+internal fun PairLogin(model: AppViewModel, config: ServerConfig, signedIn: (ViewerApi) -> Unit) {
+    var link by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    var refresh by remember { mutableIntStateOf(0) }
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner, refresh, config) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            link = ""
+            error = ""
+            try {
+                val client = model.viewerClient(config)
+                val ticket = client.startPair()
+                link = config.origin + "/cine-login.html#" + ticket.getString("id")
+                while (true) {
+                    delay(2200)
+                    if (client.pollPair(ticket)) {
+                        ensureActive()
+                        signedIn(client)
+                        break
+                    }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                link = ""
+                error = if (e is ViewerError) e.message.orEmpty().ifBlank { "请刷新二维码" } else "无法连接，请重试"
+            }
+        }
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("扫码登录", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        if (link.isNotEmpty()) {
+            val bitmap = remember(link) {
+                BarcodeEncoder().encodeBitmap(link, BarcodeFormat.QR_CODE, 0, 0,
+                    mapOf(EncodeHintType.MARGIN to 4)).asImageBitmap()
+            }
+            Box(Modifier.weight(1f, fill = false).sizeIn(maxWidth = 220.dp, maxHeight = 220.dp).aspectRatio(1f)
+                .background(Color.White, RoundedCornerShape(12.dp)).padding(5.dp)) {
+                Image(bitmap, "扫码登录", Modifier.fillMaxSize(), filterQuality = FilterQuality.None)
+            }
+            Text("用手机相机或映界扫一扫", color = StudioColors.Secondary, fontSize = 14.sp)
+        } else if (error.isNotEmpty()) {
+            Text(error, color = StudioColors.Secondary)
+            AccountAction("刷新二维码") { refresh++ }
+        } else ActivitySpinner()
+    }
+}
+
+@Composable
+internal fun ScanTv(state: AppState, active: Boolean, model: AppViewModel, back: () -> Unit) {
     val viewer = state.viewer ?: return
+    var pair by remember { mutableStateOf<String?>(null) }
+    val origin = model.boundOrigin
     var ticket by remember { mutableStateOf<LanTicket?>(null) }
     var password by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
@@ -118,10 +168,17 @@ internal fun ScanTv(state: AppState, active: Boolean, back: () -> Unit) {
     }
     val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
         val raw = result.contents ?: return@rememberLauncherForActivityResult
+        if (origin != null) {
+            val prefix = origin + "/cine-login.html#"
+            pair = raw.takeIf { it.startsWith(prefix) }?.removePrefix(prefix)?.takeIf { it.matches(Regex("[a-f0-9]{48}")) }
+            if (pair == null) status = "请扫描本站的登录二维码"
+            return@rememberLauncherForActivityResult
+        }
         ticket = runCatching { LanTicket.parse(raw) }.getOrNull()
         if (ticket == null) status = "无法识别，请扫描${com.watchtv.BuildConfig.NAME}电视登录二维码"
     }
     fun scan() {
+        pair = null
         ticket = null
         password = ""
         status = ""
@@ -137,6 +194,21 @@ internal fun ScanTv(state: AppState, active: Boolean, back: () -> Unit) {
             }
             Text(viewer.display, Modifier.align(Alignment.CenterHorizontally), color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
             if (status.isNotEmpty()) Text(status, color = if (sent) Mint else StudioColors.Orange)
+            pair?.let { id ->
+                Text("仅在你本人正在操作的设备上登录。请勿扫描他人发送的二维码。", color = StudioColors.Secondary)
+                AccountAction("确认登录", Modifier.fillMaxWidth(), enabled = !busy) {
+                    busy = true
+                    scope.launch {
+                        try {
+                            model.approvePair(id)
+                            sent = true
+                            status = "已确认，请在另一台设备上继续。"
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { status = if (e is ViewerError) e.message.orEmpty() else "确认失败，请重新扫码" }
+                        finally { pair = null; busy = false }
+                    }
+                }
+            }
             ticket?.let { target ->
                 Text("确认是你身边的电视后，输入密码完成授权。", color = StudioColors.Secondary, lineHeight = 22.sp)
                 AccountInput("密码", password, true) { if (!busy) password = it }
@@ -154,7 +226,7 @@ internal fun ScanTv(state: AppState, active: Boolean, back: () -> Unit) {
                 }
             }
             if (sent) AccountAction("完成", Modifier.fillMaxWidth(), click = back)
-            else AccountAction(if (ticket == null) "扫描电视二维码" else "重新扫码", Modifier.fillMaxWidth(),
+            else AccountAction(if (pair != null || ticket != null) "重新扫码" else if (origin != null) "扫描登录二维码" else "扫描电视二维码", Modifier.fillMaxWidth(),
                 enabled = !busy, plain = ticket != null) { scan() }
         }
     }

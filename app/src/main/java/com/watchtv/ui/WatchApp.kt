@@ -181,7 +181,7 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
                 }
             }
             val accountPanel by model.accountPanel.collectAsStateWithLifecycle()
-            val login = accountPanel ?: if (!isTv && state.screen == Screen.SETUP && state.viewer == null)
+            val login = accountPanel ?: if ((!isTv || model.boundOrigin != null) && state.screen == Screen.SETUP && state.viewer == null)
                 model.rememberedServer() else null
             if (login != null) key(login) {
                 // Keep the form's coroutine alive while authentication switches SETUP to STARTUP.
@@ -424,7 +424,7 @@ private fun AppContent(state: AppState, model: AppViewModel, first: FocusRequest
             when (state.screen) {
                 Screen.STARTUP -> Unit
                 Screen.SETUP -> LoginLanding(state, model, first, active)
-                Screen.SYNC -> ScanTv(state, active, model::back)
+                Screen.SYNC -> ScanTv(state, active, model, model::back)
                 Screen.HOME -> HomeScreen(state, model, wide)
                 Screen.SEARCH -> StudioSearchContent(state, model::search, model::openMovie, model::playMovie, model::back, model::clearSearches, model::nextPage, model::previewSearch)
                 Screen.LIBRARY -> StudioLibraryContent(state, { model.category(it) }, { key, value ->
@@ -435,7 +435,7 @@ private fun AppContent(state: AppState, model: AppViewModel, first: FocusRequest
                     val tv = LocalTvMode.current
                     StudioProfileContent(state, model::openMovie, { model.navigate(Screen.SETTINGS) },
                         model::openScanner, model::removeFavoriteMovie, model::navigate, model::refreshAccount) {
-                        if (tv) model.navigate(Screen.SETUP) else model.showAccount()
+                        if (tv && model.boundOrigin == null) model.navigate(Screen.SETUP) else model.showAccount()
                     }
                 }
                 Screen.PROFILE, Screen.PASSWORD, Screen.DEVICES -> AccountPage(state, model)

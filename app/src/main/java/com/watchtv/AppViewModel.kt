@@ -191,7 +191,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
     internal fun rememberedServer() = boundOrigin ?: store.loginOrigin
     internal fun rememberServer(config: ServerConfig) = store.rememberOrigin(config.origin)
     internal fun receiveLan(input: LanLogin) {
-        if (boundOrigin != null && input.site.origin != boundOrigin) return
+        if (boundOrigin != null) return
         if (state.value.screen != Screen.SETUP || panel.value != null || state.value.viewer != null) return
         incomingLogin = input
         showAccount(input.site.origin)
@@ -257,6 +257,11 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         if (!expired && old != null) viewModelScope.launch { runCatching { old.signOut() } }
     }
 
+    internal suspend fun approvePair(id: String) {
+        val current = requireNotNull(cloud)
+        require(current.config.origin == boundOrigin)
+        current.approvePair(id)
+    }
     internal suspend fun devices() = requireNotNull(cloud).devices()
     internal suspend fun removeDevice(id: String) = requireNotNull(cloud).removeDevice(id)
     internal suspend fun loadProfileAvatar() {

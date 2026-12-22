@@ -45,12 +45,40 @@ internal fun parseRelease(json: JSONObject, repo: String, installed: Int): Relea
     return Release(version, code, json.optString("body").take(16000), url, size, hash)
 }
 
-internal enum class Step { Checking, Current, Failed, Available, Downloading, Ready, Permission }
+internal fun siteRelease(json: JSONObject, origin: String, installed: Int): Release? {
+    require(origin.startsWith("https://"))
+    val version = json.getString("version").removePrefix("v")
+    val code = releaseCode(version)
+    if (code <= installed) return null
+    val digest = json.getString("sha256")
+    require(digest.matches(Regex("[0-9a-f]{64}")))
+    val size = json.getLong("size")
+    require(size in 1L..250_000_000L)
+    return Release(version, code, json.optString("notes").take(16000), "$origin/api/cine-realm.apk", size, digest)
+}
+
+internal enum class Step { Current, Failed, Available, Downloading, Ready, Permission }
 internal data class UpdateState(val step: Step, val release: Release? = null, val progress: Int = 0, val message: String = "")
 
 internal class AppUpdates(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("updates", 0)
     private val client by lazy { OkHttpClient.Builder().followSslRedirects(false).callTimeout(120, TimeUnit.SECONDS).build() }
+    private val channel = app.getSharedPreferences("installation", 0).getString("origin", null)
+    private val localClient by lazy { client.newBuilder().followRedirects(false).build() }
+    val autoInstall = MutableStateFlow(prefs.getBoolean("autoInstall", false))
+    fun changeAutoInstall(enabled: Boolean) {
+        prefs.edit().putBoolean("autoInstall", enabled).apply()
+        autoInstall.value = enabled
+    }
+    private fun metadata(url: String): JSONObject {
+        val pending = localClient.newCall(Request.Builder().url(url).header("Accept", "application/json").build())
+        pending.timeout().timeout(12, TimeUnit.SECONDS)
+        call = pending
+        return pending.execute().use {
+            check(it.isSuccessful)
+            JSONObject(it.body!!.string())
+        }
+    }
     private val directory = File(app.cacheDir, "updates")
     private val file = File(directory, "release.apk")
     val state = MutableStateFlow<UpdateState?>(null)
@@ -73,19 +101,18 @@ internal class AppUpdates(app: Application) : AndroidViewModel(app) {
         if (!manual && (BuildConfig.DEBUG || job?.isActive == true || state.value != null ||
                 now - prefs.getLong("last", 0) in 0 until 86_400_000L)) return
         close()
-        if (manual) state.value = UpdateState(Step.Checking)
         val repo = BuildConfig.REPO
-        val request = Request.Builder().url("https://api.github.com/repos/$repo/releases/latest")
-            .header("Accept", "application/vnd.github+json").build()
-        val pending = client.newCall(request)
-        call = pending
         job = viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    pending.execute().use {
-                        check(it.isSuccessful)
-                        parseRelease(JSONObject(it.body!!.string()), repo, BuildConfig.VERSION_CODE)
-                    }
+                    if (channel != null) try {
+                        val json = metadata("$channel/api/cine-realm/status").getJSONObject("data")
+                        val release = siteRelease(json, channel, BuildConfig.VERSION_CODE)
+                        if (release != null || (json.optString("issue").isBlank() && !json.optBoolean("checking")))
+                            return@withContext release
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { ensureActive() }
+                    parseRelease(metadata("https://api.github.com/repos/$repo/releases/latest"), repo, BuildConfig.VERSION_CODE)
                 }
                 prefs.edit().putLong("last", now).apply()
                 if (result != null && (manual || prefs.getInt("skip", 0) != result.code))
@@ -112,7 +139,7 @@ internal class AppUpdates(app: Application) : AndroidViewModel(app) {
 
     fun download(release: Release) {
         if (job?.isActive == true) return
-        val pending = client.newCall(Request.Builder().url(release.url).build())
+        val pending = (if (release.url == "$channel/api/cine-realm.apk") localClient else client).newCall(Request.Builder().url(release.url).build())
         call = pending
         state.value = UpdateState(Step.Downloading, release)
         job = viewModelScope.launch {

@@ -102,6 +102,15 @@ fun StudioSettingsContent(state: AppState,
             PreferenceSwitch("直播自动切换线路", "播放失败、持续超时或电视线路无视频时尝试其他线路", state.liveAutoSwitch, onLiveAutoSwitch)
             ApplicationSettingRow("换台方向", preferences.channelDirection.label, divider = false) { playerOptions = "换台方向" }
         } }
+        item {
+            LocalUpdates.current?.let { updater ->
+                val enabled by updater.autoInstall.collectAsState()
+                StudioSection("客户端更新")
+                StudioGroup(Modifier.fillMaxWidth()) {
+                    PreferenceSwitch("自动安装更新", "手动下载完成后自动打开系统安装程序，仍需系统确认", enabled, updater::changeAutoInstall)
+                }
+            }
+        }
         item { StudioSection("存储管理"); StudioGroup(Modifier.fillMaxWidth()) {
             ApplicationSettingRow("清理缓存", state.cacheSizeBytes?.let { String.format(java.util.Locale.ROOT, "%.2f MB", it / 1_048_576.0) } ?: "…", divider = false, onClick = { clearCache = true })
         } }

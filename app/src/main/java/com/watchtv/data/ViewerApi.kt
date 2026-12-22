@@ -95,6 +95,23 @@ internal class ViewerApi(val config: ServerConfig, saved: String = "", base: OkH
         }
     }
 
+    suspend fun startPair(): JSONObject {
+        requireLoginTransport()
+        val device = JSONObject().put("type", if (television) "tv" else if (tablet) "tablet" else "phone")
+            .put("platform", if (television) "Android TV" else "Android").put("model", deviceModel)
+        return request("cine-login/start", "POST", JSONObject().put("clientDevice", device)) as JSONObject
+    }
+    suspend fun pollPair(ticket: JSONObject): Boolean {
+        val result = request("cine-login/poll", "POST", ticket) as JSONObject
+        if (!result.getBoolean("approved")) return false
+        info()
+        return true
+    }
+    suspend fun approvePair(id: String) {
+        requireLoginTransport()
+        request("account/cine-login", "POST", JSONObject().put("id", id))
+    }
+
     suspend fun registration() = (request("register/config") as JSONObject).getString("registrationMode")
     suspend fun privateSite() = (request("config/basic") as JSONObject).getBoolean("privateAccess")
     fun requireLoginTransport() {

@@ -5,6 +5,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AppUpdatesTest {
+    @Test fun siteUpdatesOnlyUpgradeFromTheBoundOrigin() {
+        val origin = "https://example.org:666"
+        val json = JSONObject().put("version", "v1.0.2").put("notes", "修复")
+            .put("size", 100).put("sha256", "b".repeat(64)).put("url", "https://elsewhere.test/")
+        val update = requireNotNull(siteRelease(json, origin, 1000001))
+        assertEquals(origin + "/api/cine-realm.apk", update.url)
+        assertEquals("修复", update.notes)
+        assertNull(siteRelease(json, origin, 1000002))
+        assertNull(siteRelease(json, origin, 1000003))
+        assertTrue(runCatching { siteRelease(json.put("sha256", ""), origin, 1000001) }.isFailure)
+    }
     private val repo = "owner/app"
     private fun fixture() = JSONObject("""{"tag_name":"v1.2.3","body":"## Fix","assets":[
         {"name":"test.apk","browser_download_url":"https://github.com/owner/app/releases/download/v1.2.3/test.apk",
