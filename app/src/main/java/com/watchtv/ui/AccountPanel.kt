@@ -110,7 +110,7 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
     fun back() {
         if (busy) return
         when (page) {
-            ViewerPage.LOGIN -> if (entry) go(ViewerPage.SITE) else model.closeAccount()
+            ViewerPage.LOGIN -> if (entry && model.boundOrigin == null) go(ViewerPage.SITE) else model.closeAccount()
             ViewerPage.SITE -> model.closeAccount()
             ViewerPage.REGISTER, ViewerPage.LIMIT -> go(ViewerPage.LOGIN)
             else -> model.back()
@@ -194,7 +194,8 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
                 if (page != ViewerPage.SITE || state.configured || LocalTvMode.current)
                     RoundControl("返回", "back", ::back)
                 Spacer(Modifier.weight(1f))
-                if (page == ViewerPage.LOGIN || page == ViewerPage.REGISTER)
+                if (model.boundOrigin != null && signingIn) Text(model.boundOrigin, maxLines = 1)
+                else if (page == ViewerPage.LOGIN || page == ViewerPage.REGISTER)
                     AccountAction("服务器地址", plain = true, enabled = !busy) {
                         name = ""; email = ""; invite = ""
                         go(ViewerPage.SITE)

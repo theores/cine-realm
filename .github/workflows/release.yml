@@ -53,6 +53,7 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "$apk"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk"
           cp app/build/outputs/source/*.zip dist/
+          echo 'Walle HTTPS site binding v1' > dist/channel-v1.txt
           (cd dist && sha256sum *.apk *.zip > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
@@ -72,4 +73,4 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file notes.md *.apk *.zip SHA256SUMS
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file notes.md *.apk *.zip SHA256SUMS channel-v1.txt

@@ -87,6 +87,8 @@ data class AppState(
 
 class AppViewModel @JvmOverloads constructor(application: Application, startOnCreate: Boolean = true,
     private val probeLines: (suspend (EcoHubApi, PlayInfo) -> List<ProbedLine>)? = null) : AndroidViewModel(application) {
+    internal val boundOrigin = if (startOnCreate) ChannelSource.install(application,
+        application.applicationInfo.sourceDir?.let { ChannelSource.read(java.io.File(it)) }) else null
     private val store by lazy { LocalStore(application) }
     private val mutable = MutableStateFlow(AppState())
     val state = mutable.asStateFlow()
@@ -143,6 +145,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
     fun takeScannedSubscription(): SubscriptionQr? = scannedSubscription.also { scannedSubscription = null }
     fun openScanner() { mutableSyncLink.value = null; navigate(Screen.SYNC) }
     suspend fun importSettings(bytes: ByteArray, sections: Set<com.watchtv.data.SyncSection> = com.watchtv.data.SyncSection.entries.toSet()) = viewModelScope.async {
+        require(boundOrigin == null || SyncSection.FILM !in sections) { "本站安装包不支持导入其他影视站点" }
         liveSubscriptionJob?.cancel()
         job?.cancel(); startupJob?.cancel(); featuredJob?.cancel(); danmakuJob?.cancel()
         startupGeneration++; homeGeneration++; stopLineProbe()
@@ -172,9 +175,10 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
     private var lastMedia: Triple<String, String, Int>? = null
     private val panel = MutableStateFlow<String?>(null)
     val accountPanel = panel.asStateFlow()
-    fun showAccount(address: String = state.value.server) { panel.value = address }
+    fun showAccount(address: String = state.value.server) { panel.value = boundOrigin ?: address }
     private var incomingLogin: LanLogin? = null
     internal fun viewerClient(config: ServerConfig, saved: String = ""): ViewerApi {
+        require(boundOrigin == null || config.origin == boundOrigin) { "请使用本站账号" }
         val app = getApplication<Application>()
         val tv = usesTelevisionControls(app.resources.configuration, app.packageManager.hasTelevisionFeature())
         val brand = android.os.Build.BRAND.orEmpty().trim()
@@ -184,9 +188,10 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
             deviceModel = label.take(48))
     }
 
-    internal fun rememberedServer() = store.loginOrigin
+    internal fun rememberedServer() = boundOrigin ?: store.loginOrigin
     internal fun rememberServer(config: ServerConfig) = store.rememberOrigin(config.origin)
     internal fun receiveLan(input: LanLogin) {
+        if (boundOrigin != null && input.site.origin != boundOrigin) return
         if (state.value.screen != Screen.SETUP || panel.value != null || state.value.viewer != null) return
         incomingLogin = input
         showAccount(input.site.origin)
@@ -195,12 +200,18 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
     fun closeAccount() { incomingLogin = null; panel.value = null }
 
     internal suspend fun connectAccount(site: ViewerApi) {
+        require(boundOrigin == null || site.config.origin == boundOrigin)
+        connectViewer(site, true)
+    }
+
+    private suspend fun connectViewer(site: ViewerApi, cancelJob: Boolean) {
         val profile = site.viewer
         val config = site.config.copy(viewerId = profile?.id ?: -1)
         val connected = EcoHubApi(config, store.deviceId, site.client)
         connected.checkSite()
         val previous = state.value
-        job?.cancel(); featuredJob?.cancel(); liveSubscriptionJob?.cancel()
+        if (cancelJob) job?.cancel()
+        featuredJob?.cancel(); liveSubscriptionJob?.cancel()
         homeGeneration++
         try {
             prepareStartup(connected, checkConnection = false, account = if (profile == null) null else site) {
@@ -387,6 +398,18 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
             mutable.update { it.copy(detailAutoPlay = localPreferences.first, autoNext = localPreferences.second, autoPreferLine = store.autoPreferLine, playerClockMode = store.playerClockMode,
                 audioDecoderMode = store.audioDecoderMode, playerPreferences = store.playerPreferences, liveAutoSwitch = store.liveAutoSwitch, vodAutoSwitch = store.vodAutoSwitch, interactionEffects = store.interactionEffects) }
             if (config == null) {
+                val origin = boundOrigin
+                if (origin != null) {
+                    val site = viewerClient(ServerConfig(origin))
+                    try {
+                        if (!site.privateSite()) {
+                            connectViewer(site, false)
+                            return@work
+                        }
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { /* The bound login form provides retry. */ }
+                    showAccount(origin)
+                }
                 mutable.update { it.copy(screen = Screen.SETUP) }
             } else {
                 if (config.viewerId > 0) {
@@ -532,6 +555,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
     }
 
     fun connect(address: String, stayInSetup: Boolean = false) {
+        if (boundOrigin != null) return
         liveSubscriptionJob?.cancel()
         featuredJob?.cancel()
         homeGeneration++
@@ -1082,6 +1106,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
     // Main.immediate may resume before the constructor returns. Initialize every dependency first.
     init {
         if (startOnCreate) {
+            boundOrigin?.let { store.rememberOrigin(it) }
             store.config?.let {
                 if (store.loginOrigin.isBlank()) store.rememberOrigin(it.origin)
                 if (it.viewerId == 0L) store.disconnect()
