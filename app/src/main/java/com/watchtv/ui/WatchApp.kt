@@ -234,9 +234,10 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
                 // Keep the dialog mounted until its exit animation completes.
                 SiteNoticeDialog(announcement, { dismissedNotice = true }) { model.acknowledgeAnnouncement(announcement) }
             }
-            val canNotify = accountPanel == null && state.screen == Screen.HOME && (announcement == null || dismissedNotice) && !castPicker && !castRemotePage
-            LaunchedEffect(canNotify) { if (canNotify) { kotlinx.coroutines.delay(2400); updater.checkForUpdates(false) } }
-            UpdateDialog(updater, allowDialog = canNotify || (accountPanel == null && state.screen == Screen.MINE))
+            val canNotify = accountPanel == null && !castPicker && !castRemotePage &&
+                state.screen in setOf(Screen.HOME, Screen.MINE, Screen.LIBRARY, Screen.LIVE) &&
+                (state.screen != Screen.HOME || announcement == null || dismissedNotice)
+            UpdateDialog(updater, allowDialog = canNotify)
             val castLiveModel: LiveSourceViewModel = liveSourceModel()
             val siteFeed by model.siteChannels.collectAsStateWithLifecycle()
             LaunchedEffect(siteFeed) { castLiveModel.bindSite(siteFeed) }

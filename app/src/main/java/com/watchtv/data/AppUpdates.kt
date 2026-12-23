@@ -81,12 +81,26 @@ internal class AppUpdates @JvmOverloads constructor(app: Application,
         }
     }
     private val directory = File(app.cacheDir, "updates")
-    private val file = File(directory, "release.apk")
+    // FileProvider URLs must identify the actual archive, including the channel payload.
+    internal fun archiveFile(release: Release): File {
+        require(releaseCode(release.version) == release.code && release.hash.matches(Regex("[0-9a-f]{64}")))
+        return File(directory, "cine-realm-${release.version}-${release.hash}.apk")
+    }
+    private var lastForegroundCheck: Long? = null
+    private var installing: Job? = null
+
+    fun onForeground(now: Long = android.os.SystemClock.elapsedRealtime()) {
+        if (lastForegroundCheck?.let { now - it in 0 until 60_000L } == true) return
+        if (state.value != null || job?.isActive == true) return
+        lastForegroundCheck = now
+        checkForUpdates(false)
+    }
     val state = MutableStateFlow<UpdateState?>(null)
     private var job: Job? = null
     private var call: okhttp3.Call? = null
 
     fun close() {
+        installing?.cancel()
         job?.cancel()
         call?.cancel()
         state.value = null
@@ -99,9 +113,7 @@ internal class AppUpdates @JvmOverloads constructor(app: Application,
 
     fun checkForUpdates(manual: Boolean) {
         if (state.value?.step in setOf(Step.Checking, Step.Downloading, Step.Ready, Step.Permission)) return
-        val now = System.currentTimeMillis()
-        if (!manual && (BuildConfig.DEBUG || job?.isActive == true || state.value != null ||
-                now - prefs.getLong("last", 0) in 0 until 86_400_000L)) return
+        if (!manual && (job?.isActive == true || state.value != null)) return
         close()
         if (manual) state.value = UpdateState(Step.Checking)
         val repo = BuildConfig.REPO
@@ -118,7 +130,6 @@ internal class AppUpdates @JvmOverloads constructor(app: Application,
                     ensureActive()
                     parseRelease(metadata("https://api.github.com/repos/$repo/releases/latest"), repo, BuildConfig.VERSION_CODE)
                 }
-                prefs.edit().putLong("last", now).apply()
                 if (result != null && (manual || prefs.getInt("skip", 0) != result.code))
                     state.value = UpdateState(Step.Available, result)
                 else if (manual) state.value = UpdateState(Step.Current)
@@ -156,6 +167,10 @@ internal class AppUpdates @JvmOverloads constructor(app: Application,
             try {
                 withContext(Dispatchers.IO) {
                     directory.mkdirs()
+                    val file = archiveFile(release)
+                    directory.listFiles()?.filter { it.name == "release.apk" ||
+                        (it.name.startsWith("cine-realm-") && it.extension == "apk" && it != file)
+                    }?.forEach { it.delete() }
                     val temp = File.createTempFile("update", ".apk", directory)
                     try {
                         val digest = MessageDigest.getInstance("SHA-256")
@@ -197,20 +212,42 @@ internal class AppUpdates @JvmOverloads constructor(app: Application,
         }
     }
 
-    fun install(context: Context, release: Release) {
-        try {
-            check(file.isFile)
-            if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
-                state.value = UpdateState(Step.Permission, release)
-                context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName)))
-                return
+    internal fun verifyForInstall(release: Release): File {
+        val file = archiveFile(release)
+        check(file.isFile && file.length() == release.size)
+        val sha = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(65536)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                sha.update(buffer, 0, n)
             }
-            val uri = FileProvider.getUriForFile(context, context.packageName + ".updates", file)
-            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
-            close()
-        } catch (_: Exception) {
-            state.value = UpdateState(Step.Failed, release, message = "无法启动安装，请检查安装权限和系统安装程序。")
+        }
+        check(sha.digest().joinToString("") { "%02x".format(it) } == release.hash)
+        verify(file, release)
+        return file
+    }
+
+    fun install(context: Context, release: Release) {
+        if (installing?.isActive == true || state.value?.release != release ||
+            state.value?.step !in setOf(Step.Ready, Step.Permission)) return
+        installing = viewModelScope.launch {
+            try {
+                if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
+                    state.value = UpdateState(Step.Permission, release)
+                    context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName)))
+                    return@launch
+                }
+                val apk = withContext(Dispatchers.IO) { verifyForInstall(release) }
+                val uri = FileProvider.getUriForFile(context, context.packageName + ".updates", apk)
+                context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+                state.value = null
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                state.value = UpdateState(Step.Failed, release, message = "安装包复验或启动安装失败，请重新下载并检查安装权限。")
+            }
         }
     }
 

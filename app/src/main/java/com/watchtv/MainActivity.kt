@@ -54,6 +54,11 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (!BuildConfig.DEBUG) ViewModelProvider(this)[com.watchtv.data.AppUpdates::class.java].onForeground()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setTheme(R.style.Theme_WatchTV)
