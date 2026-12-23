@@ -415,10 +415,11 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                     showAccount(origin)
                 }
                 mutable.update { it.copy(screen = Screen.SETUP) }
-            } else {
+            } else coroutineScope saved@{
+                val cached = async(Dispatchers.IO) { store.cachedHome(config.scope) }
                 if (config.viewerId > 0) {
                     val saved = withContext(Dispatchers.IO) { credentials.load(config.origin) }
-                    if (saved == null) { signOut(true); return@work }
+                    if (saved == null) { signOut(true); return@saved }
                     val site = viewerClient(config, saved)
                     val restored = EcoHubApi(config, store.deviceId, site.client)
                     coroutineScope {
@@ -438,9 +439,9 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                         val failure = preflight.await()
                         if (failure != null && failure !is java.io.IOException) throw failure
                         if (failure is ApiException || failure is SiteUnavailableException) throw failure
-                        prepareStartup(restored, checkConnection = failure != null, account = site)
+                        prepareStartup(restored, checkConnection = failure != null, account = site, cached = cached)
                     }
-                    return@work
+                    return@saved
                 }
                 val current = EcoHubApi(config, withContext(Dispatchers.IO) { store.deviceId })
                 activate(current, null)
@@ -450,16 +451,16 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                     catch (e: ApiException) {
                         if (e.status != 401) throw e
                         signOut(true)
-                        return@work
+                        return@saved
                     }
                     siteFeed.value = publicSite
                 }
-                prepareStartup(current, checkConnection = config.viewerId != -1L)
+                prepareStartup(current, checkConnection = config.viewerId != -1L, cached = cached)
             }
         }
     }
 
-    private suspend fun prepareStartup(current: EcoHubApi, checkConnection: Boolean, stayInSetup: Boolean = false, account: ViewerApi? = null, onReady: () -> Unit = {}) {
+    private suspend fun prepareStartup(current: EcoHubApi, checkConnection: Boolean, stayInSetup: Boolean = false, account: ViewerApi? = null, cached: kotlinx.coroutines.Deferred<Home?>? = null, onReady: () -> Unit = {}) {
         startupJob?.cancel()
         val generation = ++startupGeneration
         val setupScreen = state.value.screen
@@ -476,7 +477,8 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         val ready = local.copy(screen = if (stayInSetup) setupScreen else Screen.HOME,
             sourceSavedRevision = state.value.sourceSavedRevision + if (stayInSetup) 1 else 0)
         libraryCache.clear()
-        val cachedHome = withContext(Dispatchers.IO) { store.cachedHome(current.config.scope) }
+        val snapshot = if (cached != null) cached.await() else withContext(Dispatchers.IO) { store.cachedHome(current.config.scope) }
+        val cachedHome = snapshot?.takeIf { it.banners.isNotEmpty() || it.shelves.any { shelf -> shelf.movies.isNotEmpty() } }
         val homeReady = kotlinx.coroutines.CompletableDeferred<Unit>()
         if (cachedHome != null) {
             onReady()

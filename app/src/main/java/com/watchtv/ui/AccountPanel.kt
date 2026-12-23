@@ -100,6 +100,7 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
     var chosen by remember { mutableStateOf<LoginDevice?>(null) }
     var message by remember { mutableStateOf(state.syncMessage.takeIf { signingIn }) }
     var busy by remember { mutableStateOf(false) }
+    var resolving by remember { mutableStateOf(signingIn && returning && page == ViewerPage.LOGIN) }
     val first = remember { FocusRequester() }
     fun go(next: ViewerPage) {
         message = null
@@ -135,7 +136,7 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
                         message = e.message ?: "操作失败，请重试"
                     }
                 }
-            } finally { busy = false; enteringGuest = false }
+            } finally { busy = false; enteringGuest = false; resolving = false }
         }
     }
     suspend fun authenticate(replace: String = "") {
@@ -190,6 +191,17 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
         } else if (page == ViewerPage.DEVICES) loadDevices()
     }
     BackHandler(enabled = busy || (signingIn && !(entry && page == ViewerPage.SITE))) { back() }
+    if (resolving) {
+        var slow by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { kotlinx.coroutines.delay(400); slow = true }
+        Box(Modifier.fillMaxSize().background(Color(0xff0c1017)), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(22.dp)) {
+                BrandSignature(42.dp)
+                Box(Modifier.size(24.dp)) { if (slow) ActivitySpinner() }
+            }
+        }
+        return
+    }
     if (signingIn && page == ViewerPage.LOGIN) {
         SignIn(model, site, exitLogin, busy, enteringGuest, message, name, password,
             { name = it; message = null }, { password = it; message = null }, ::back,

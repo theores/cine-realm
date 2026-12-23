@@ -21,6 +21,23 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TabMotionTest {
     @get:Rule val compose = createComposeRule()
+    @Test fun currentNoticeExpiresOnOriginalDeadlineAcrossPageChanges() {
+        val updater = com.watchtv.data.AppUpdates(org.robolectric.RuntimeEnvironment.getApplication())
+        val allowDialog = androidx.compose.runtime.mutableStateOf(true)
+        updater.state.value = com.watchtv.data.UpdateState(com.watchtv.data.Step.Current)
+        compose.mainClock.autoAdvance = false
+        compose.setContent { WatchTheme { UpdateDialog(updater, allowDialog.value) } }
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithText("已是最新版本").assertIsDisplayed()
+        repeat(4) {
+            allowDialog.value = !allowDialog.value
+            compose.mainClock.advanceTimeBy(300)
+        }
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNodeWithText("已是最新版本").assertDoesNotExist()
+        org.junit.Assert.assertNull(updater.state.value)
+    }
+
     @Test fun localListsAndTabSwitchesPreserveBarSize() {
         val screen = androidx.compose.runtime.mutableStateOf(Screen.HOME)
         compose.setContent {

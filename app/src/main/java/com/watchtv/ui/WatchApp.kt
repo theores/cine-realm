@@ -48,6 +48,11 @@ private data class PageTarget(val key: String, val screen: Screen, val backId: I
 @Composable
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 fun WatchApp(state: AppState, model: AppViewModel, isTv: Boolean) {
+    // Keep first paint independent of the playback, casting and navigation trees.
+    if (state.screen == Screen.STARTUP && state.error == null && model.accountPanel.value == null) {
+        StartupScreen(state.startupStage, null, model::retry, { model.navigate(Screen.SETUP) })
+        return
+    }
     if (state.screen == Screen.MINE || state.screen == Screen.PROFILE) {
         LaunchedEffect(model, state.viewer?.avatar, state.viewer?.id, state.screen) { model.loadProfileAvatar() }
     }
@@ -172,7 +177,7 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
                 val snapshot = if (active) state else snapshots[page.key] ?: state
                 Box(Modifier.fillMaxSize()
                     .then(if (snapshot.screen in listOf(Screen.PLAYER, Screen.LIVE_PLAYER)) Modifier.background(Color.Black) else Modifier.brandBackdrop(wide, false))
-                    .then(if (!wide && snapshot.screen == Screen.HOME)
+                    .then(if (!wide && isPrimaryPage(snapshot.screen, false))
                         Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                     else Modifier.pageInsets(WindowLayout.immersive(wide, snapshot.screen, false) || snapshot.screen == Screen.STARTUP))
                     .then(if (!wide && snapshot.screen == Screen.SEARCH) Modifier.imePadding() else Modifier)
@@ -220,7 +225,7 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
             }
             val canNotify = accountPanel == null && state.screen == Screen.HOME && (announcement == null || dismissedNotice) && !castPicker && !castRemotePage
             LaunchedEffect(canNotify) { if (canNotify) { kotlinx.coroutines.delay(2400); updater.checkForUpdates(false) } }
-            if (canNotify || (accountPanel == null && state.screen == Screen.MINE)) UpdateDialog(updater)
+            UpdateDialog(updater, allowDialog = canNotify || (accountPanel == null && state.screen == Screen.MINE))
             val castLiveModel: LiveSourceViewModel = liveSourceModel()
             val siteFeed by model.siteChannels.collectAsStateWithLifecycle()
             LaunchedEffect(siteFeed) { castLiveModel.bindSite(siteFeed) }
@@ -314,14 +319,25 @@ private fun PageScaffold(state: AppState, model: AppViewModel, first: FocusReque
                 val restoring = remember { mutableStateOf(page.restoringNavigation) }
                 LaunchedEffect(page.backNavigationId) { restoring.value = page.restoringNavigation }
                 CompositionLocalProvider(LocalPageFocusMemory provides PageFocusMemory(lastFocus, restoring), LocalPageActive provides (active && pageActive)) {
-                    AppContent(page, model, first, wide, if (active) session else null, liveSession.takeIf { page.livePlayback != null }, active && pageActive, onLivePreview)
+                    val topInset = if (root && !wide && page.screen != Screen.HOME)
+                        Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)) else Modifier
+                    Box(Modifier.fillMaxSize().then(topInset)) {
+                        AppContent(page, model, first, wide, if (active) session else null, liveSession.takeIf { page.livePlayback != null }, active && pageActive, onLivePreview)
+                    }
                 }
             }
         }
     }
     val content: @Composable () -> Unit = {
         if (root && pageAnimations) AnimatedContent(route, Modifier.fillMaxSize(), transitionSpec = {
-            (fadeIn(tween(160)) togetherWith fadeOut(tween(90))).using(null)
+            val tabs = listOf("HOME", "LIBRARY", "LIVE", "MINE")
+            val direction = if (tabs.indexOf(targetState) > tabs.indexOf(initialState)) 1 else -1
+            val ease = androidx.compose.animation.core.LinearOutSlowInEasing
+            val enter = slideInHorizontally(tween(290, easing = ease)) { direction * it / 12 } +
+                fadeIn(tween(220, easing = ease))
+            val exit = slideOutHorizontally(tween(240, easing = ease)) { -direction * it / 18 } +
+                fadeOut(tween(200, easing = FastOutSlowInEasing))
+            (enter togetherWith exit).using(null)
         }, label = "primaryContent") { page ->
             DisposableEffect(page) { onDispose { snapshots.remove(page) } }
             renderContent(if (page == route) state else snapshots[page] ?: state, page == route)

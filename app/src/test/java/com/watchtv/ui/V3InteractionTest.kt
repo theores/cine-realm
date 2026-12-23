@@ -251,7 +251,7 @@ class V3InteractionTest {
         setting.performScrollTo().assertIsOff().performClick()
         setting.assertIsOn()
         compose.runOnIdle { assertTrue(preferences.seekPreviewEnabled) }
-        compose.onNodeWithText("调整进度时显示对应画面；取帧较慢或不可用时，仅显示时间。").assertIsDisplayed()
+        compose.onNodeWithText("拖动进度条时预览画面").assertIsDisplayed()
     }
 
     @Test fun settingsOnlyContainsSourceAndGlobalPreferences() {

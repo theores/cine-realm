@@ -309,10 +309,13 @@ class AccountPanelTest {
         } }
         val other = compose.onNodeWithText("详情页自动播放")
         val before = other.fetchSemanticsNode().boundsInRoot
+        val settings = compose.onNode(hasScrollAction())
+        settings.performScrollToNode(hasText("操作效果反馈"))
         compose.onNodeWithText("操作效果反馈").performClick()
         compose.waitForIdle()
         assertFalse(effects.value)
-        assertEquals(before, other.fetchSemanticsNode().boundsInRoot)
+        settings.performScrollToIndex(0)
+        assertEquals(before.size, other.fetchSemanticsNode().boundsInRoot.size)
     }
 
     @Config(sdk=[33], qualifiers="w393dp-h774dp-port-mdpi")

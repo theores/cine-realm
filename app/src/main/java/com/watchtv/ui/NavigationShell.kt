@@ -83,6 +83,8 @@ internal fun Modifier.pageScroll(): Modifier = LocalPageScroll.current?.let { ne
 
 @Composable
 fun MobileShell(screen: Screen, onNavigate: (Screen) -> Unit, onSearch: () -> Unit, content: @Composable () -> Unit) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val effects = LocalInteractionEffects.current
     val threshold = with(LocalDensity.current) { 14.dp.toPx() }
     var compact by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val scroll = remember(screen, threshold) {
@@ -136,7 +138,12 @@ fun MobileShell(screen: Screen, onNavigate: (Screen) -> Unit, onSearch: () -> Un
                 tabs.forEach { (route, label, icon) ->
                     val active = screen == route
                     Column(Modifier.weight(1f).fillMaxHeight().pressMotion().clip(RoundedCornerShape(28.dp))
-                        .semantics { selected = active; if (collapse >= .99f) contentDescription = label }.clickable(role = Role.Tab) { onNavigate(route) },
+                        .semantics { selected = active; if (collapse >= .99f) contentDescription = label }.clickable(role = Role.Tab) {
+                            if (effects) view.performHapticFeedback(
+                                if (android.os.Build.VERSION.SDK_INT >= 27) android.view.HapticFeedbackConstants.CLOCK_TICK
+                                else android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                            onNavigate(route)
+                        },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         TabLabel(icon, label, active, 1f - .07f * collapse, collapse)
                     }

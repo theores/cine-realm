@@ -204,34 +204,37 @@ fun StudioHomeHeader(onSearch: () -> Unit, onHistory: () -> Unit) {
     Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
         .height(64.dp).testTag("home-header").padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        BrandSignature(31.dp)
-        Spacer(Modifier.weight(1f))
-        val shape = RoundedCornerShape(50)
-        Row(Modifier.clip(shape).background(Color.Black.copy(.38f)).border(.7.dp, Color.White.copy(.24f), shape),
-            verticalAlignment = Alignment.CenterVertically) {
-            @Composable fun action(label: String, icon: String, click: () -> Unit) {
-                Box(Modifier.size(48.dp, 44.dp).tvRowFocus().semantics { contentDescription = label }
-                    .clickable(role = Role.Button, onClick = click), contentAlignment = Alignment.Center) {
-                    NavIcon(icon, Color.White, Modifier.size(21.dp))
-                }
-            }
-            action("观看历史", "history", onHistory)
-            Box(Modifier.size(1.dp, 17.dp).background(Color.White.copy(.28f)))
-            action("搜索", "search", onSearch)
+        BrandMark(34.dp, label = com.watchtv.BuildConfig.NAME)
+        Column(Modifier.padding(start = 9.dp).weight(1f)) {
+            Text(com.watchtv.BuildConfig.NAME, color = Color.White, fontWeight = FontWeight.Black,
+                fontSize = 20.sp, lineHeight = 22.sp, letterSpacing = 2.sp, maxLines = 1)
+            if (com.watchtv.BuildConfig.NAME == "映界")
+                Text("CINE REALM", color = Color.White.copy(.82f), fontSize = 8.sp,
+                    lineHeight = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
         }
+        @Composable fun action(label: String, icon: String, click: () -> Unit) {
+            val shape = RoundedCornerShape(50)
+            Box(Modifier.size(48.dp).tvRowFocus(shape).semantics { contentDescription = label }
+                .clip(shape).clickable(role = Role.Button, onClick = click).padding(4.dp)
+                .background(Color.Black.copy(.28f), shape).border(.6.dp, Color.White.copy(.2f), shape),
+                contentAlignment = Alignment.Center) { NavIcon(icon, Color.White, Modifier.size(21.dp)) }
+        }
+        action("观看历史", "history", onHistory)
+        action("搜索", "search", onSearch)
     }
 }
 
 @Composable
 private fun HeroActions(movie: Movie, saved: Boolean, onPlay: (Movie) -> Unit, onFavorite: (Movie) -> Unit,
     scale: Float? = null, onFocus: () -> Unit = {}, canAct: () -> Boolean = { true }) {
-    val button = if (scale == null) Modifier.fillMaxHeight() else Modifier.onFocusChanged { if (it.isFocused) onFocus() }
-    val size = scale?.let { (26 * it).sp }
-    fun inset(horizontal: Int, mobile: Int) = if (scale == null) PaddingValues(horizontal = mobile.dp)
-        else PaddingValues(horizontal = (horizontal * scale).dp, vertical = (14 * scale).dp)
+    val button = if (scale == null) Modifier.fillMaxHeight() else
+        Modifier.size((198 * scale).dp, (68 * scale).dp).onFocusChanged { if (it.isFocused) onFocus() }
+    val size = scale?.let { (29 * it).sp } ?: 15.sp
+    val padding = PaddingValues(horizontal = if (scale == null) 12.dp else 0.dp)
+    val radius = scale?.let { (34 * it).dp } ?: 22.dp
     FocusButton("▶ 立即播放", button, primary = true, compact = true, fontSize = size,
-        padding = inset(32, 15), onClick = { if (canAct()) onPlay(movie) })
-    FavoriteButton(saved, button, fontSize = size, padding = inset(28, 14),
+        radius = radius, padding = padding, onClick = { if (canAct()) onPlay(movie) })
+    FavoriteButton(saved, button, fontSize = size, radius = radius, padding = padding,
         backgroundColor = if (scale == null) Color.White.copy(alpha = .16f) else null,
         onClick = { if (canAct()) onFavorite(movie) })
 }
@@ -244,7 +247,7 @@ private fun MobileFeaturedPager(movies: List<Movie>, active: Boolean, favorites:
         val initial = if (movies.size > 1) (Int.MAX_VALUE / 2).let { it - it.mod(movies.size) } else 0
         val pager = rememberPagerState(initialPage = initial) { if (movies.size > 1) Int.MAX_VALUE else 1 }
         val selected = pager.settledPage
-        val offset = (pager.currentPage - selected) + pager.currentPageOffsetFraction
+        val motion = LocalInteractionEffects.current
         val moving = pager.isScrollInProgress
         val dragged by pager.interactionSource.collectIsDraggedAsState()
         val interactions = remember { MutableInteractionSource() }
@@ -252,7 +255,7 @@ private fun MobileFeaturedPager(movies: List<Movie>, active: Boolean, favorites:
         val scope = rememberCoroutineScope()
         val loaded = rememberHeroAutoAdvance(movies, active, { pager.settledPage },
             { pressed || dragged || pager.isScrollInProgress }, 4_000) { page ->
-            scope.launch { pager.animateScrollToPage(page + 1, animationSpec = tween(420)) }
+            scope.launch { pager.animateScrollToPage(page + 1, animationSpec = tween(660, easing = androidx.compose.animation.core.CubicBezierEasing(.25f, .08f, .18f, 1f))) }
         }
         BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
             val cardWidth = maxWidth
@@ -262,7 +265,7 @@ private fun MobileFeaturedPager(movies: List<Movie>, active: Boolean, favorites:
                 beyondViewportPageCount = 1, key = { it }) { page ->
                 val movie = movies[page.mod(movies.size)]
                 val center = page == selected
-                val distance = kotlin.math.abs(page - selected - offset).coerceIn(0f, 1f)
+                fun shift() = ((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(-1f, 1f)
                 Box(Modifier.width(cardWidth).fillMaxHeight().clipToBounds().background(posterGradient(movie))
                     .testTag("hero-card:${page - initial}").clickable(interactionSource = interactions, indication = null, role = Role.Button) {
                         if (center) { if (!moving) onMovie(movie) }
@@ -270,9 +273,9 @@ private fun MobileFeaturedPager(movies: List<Movie>, active: Boolean, favorites:
                     }) {
             if (movie.backdrop.ifBlank { movie.picture }.isNotBlank()) {
                 StudioPoster(movie, Modifier.fillMaxSize().graphicsLayer {
-                    val shift = (pager.currentPage - page) + pager.currentPageOffsetFraction
-                    translationX = shift * size.width * .18f
-                    scaleX = 1f + .10f * distance
+                    val delta = if (motion) shift() else 0f
+                    translationX = delta * size.width * .36f
+                    scaleX = 1f + .12f * delta * delta
                     scaleY = scaleX
                 }, backdrop = true, size = PosterSize.BACKDROP, onResult = { loaded[movie.id] = true })
             } else {
@@ -286,13 +289,18 @@ private fun MobileFeaturedPager(movies: List<Movie>, active: Boolean, favorites:
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                 0f to Color.Black.copy(.66f), .32f to Color.Transparent, .48f to Color.Black.copy(.07f),
                 .82f to Color.Black.copy(.8f), 1f to StudioColors.Television)))
-            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 20.dp, vertical = 20.dp)) {
+            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().graphicsLayer {
+                val delta = if (motion) shift() else 0f
+                translationX = -delta * size.width * .065f
+                translationY = kotlin.math.abs(delta) * 12.dp.toPx()
+                alpha = 1f - delta * delta
+            }.padding(horizontal = 20.dp, vertical = 20.dp)) {
                 val tag = movie.cardBadge.ifBlank { movie.subTitle.takeIf { it.contains("独播") || it.contains("首播") }.orEmpty() }
                 if (tag.isNotBlank()) StudioBadge(tag, Modifier.padding(bottom = 8.dp), orange = true)
                 Text(movie.name, fontSize = 30.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(listOf(movie.category, movie.score.takeIf { it.isNotBlank() }?.let { "评分 $it" }.orEmpty(), movie.year).filter(String::isNotBlank).joinToString(" · "),
                     Modifier.padding(top = 5.dp, bottom = 15.dp), color = Color.White.copy(.8f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Row(Modifier.height(42.dp).graphicsLayer { alpha = (1f - distance).coerceIn(0f, 1f) }
+                Row(Modifier.height(44.dp)
                     .then(if (!center) Modifier.clearAndSetSemantics { } else Modifier), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     HeroActions(movie, movie.id in favorites, onPlay, onFavorite, canAct = { center && !moving })
                     Spacer(Modifier.weight(1f))

@@ -90,7 +90,7 @@ internal fun SignIn(model: AppViewModel, site: ViewerApi?, exit: Boolean, busy: 
             LoginField("密码", "请输入密码", password, true, !busy, pass, setPassword, login)
             if (!notice.isNullOrBlank()) Text(notice, color = StudioColors.Orange, fontSize = 14.sp)
             if (site == null && !busy) AccountAction("重新连接", Modifier.fillMaxWidth(), click = retry)
-            else AccountAction(if (busy && site == null) "正在连接" else "登录",
+            else AccountAction("登录",
                 Modifier.fillMaxWidth().padding(top = 6.dp), enabled = canSubmit, loading = busy && !guestBusy, click = login)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 if (register != null) AccountAction("注册新账号", plain = true, enabled = !busy, click = register)

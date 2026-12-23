@@ -1,6 +1,9 @@
 package com.watchtv.ui
 
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.onAllNodesWithText
@@ -228,6 +231,7 @@ class DesignSnapshotTest {
             Box(Modifier.fillMaxSize().padding(24.dp)) { StudioSettingsContent(state, {}, {}) }
         }
         compose.runOnIdle { input.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard) }
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("操作效果反馈"))
         compose.onNodeWithText("操作效果反馈").performSemanticsAction(SemanticsActions.RequestFocus)
         compose.onNodeWithText("操作效果反馈").assertIsFocused()
         compose.onNodeWithTag("design-root").captureRoboImage("build/outputs/design/tv-settings-focus.png")
