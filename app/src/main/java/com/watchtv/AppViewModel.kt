@@ -40,8 +40,6 @@ data class AppState(
     val server: String = "",
     val protocol: Int = 3,
     val home: Home = Home(),
-    val loadingHome: Boolean = false,
-    val homeError: String? = null,
     val categories: List<Category> = emptyList(),
     val category: String = "",
     val filters: Map<String, String> = emptyMap(),
@@ -210,13 +208,13 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         val profile = site.viewer
         val config = site.config.copy(viewerId = profile?.id ?: -1)
         val connected = EcoHubApi(config, store.deviceId, site.client)
-        if (cancelJob) connected.checkSite() else checkStartupSite(connected)
+        connected.checkSite()
         val previous = state.value
         if (cancelJob) job?.cancel()
         featuredJob?.cancel(); liveSubscriptionJob?.cancel()
         homeGeneration++
         try {
-            prepareStartup(connected, checkConnection = false, openWhileLoading = !cancelJob, account = if (profile == null) null else site) {
+            prepareStartup(connected, checkConnection = false, account = if (profile == null) null else site) {
                 if (profile == null) credentials.clear()
                 store.saveAccount(config)
                 activate(connected, site.takeIf { profile != null })
@@ -392,18 +390,13 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         }
     }
 
-    private suspend fun checkStartupSite(site: EcoHubApi) {
-        withTimeoutOrNull(6_000) { site.checkSite() }
-            ?: throw java.io.IOException("连接站点超时，请重试")
-    }
-
     internal fun startSaved() {
         featuredJob?.cancel()
         homeGeneration++
         startupJob?.cancel()
         startupGeneration++
         retry = ::startSaved
-        mutable.update { it.copy(screen = Screen.STARTUP, startupStage = StartupStage.CONNECTING) }
+        mutable.update { it.copy(screen = Screen.STARTUP) }
         work {
             val config = withContext(Dispatchers.IO) { store.config }
             val localPreferences = withContext(Dispatchers.IO) { (store.detailAutoPlay to store.autoNext) }
@@ -418,7 +411,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                         connectViewer(site, false)
                         return@work
                     } catch (e: CancellationException) { throw e }
-                    catch (e: ApiException) { if (e.status != 401) throw e }
+                    catch (_: Exception) { /* The bound login form provides retry. */ }
                     showAccount(origin)
                 }
                 mutable.update { it.copy(screen = Screen.SETUP) }
@@ -430,7 +423,11 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                     val site = viewerClient(config, saved)
                     val restored = EcoHubApi(config, store.deviceId, site.client)
                     coroutineScope {
-                        val preflight = async { checkStartupSite(restored) }
+                        val preflight = async {
+                            try { restored.checkSite(); null }
+                            catch (e: CancellationException) { throw e }
+                            catch (e: Exception) { e }
+                        }
                         val valid = try { site.info().id == config.viewerId }
                         catch (e: ViewerError) { if (e.status == 401) false else throw e }
                         if (!valid) {
@@ -438,9 +435,11 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                             signOut(true)
                             return@coroutineScope
                         }
-                        preflight.await()
                         activate(restored, site)
-                        prepareStartup(restored, checkConnection = false, account = site, cached = cached, openWhileLoading = true)
+                        val failure = preflight.await()
+                        if (failure != null && failure !is java.io.IOException) throw failure
+                        if (failure is ApiException || failure is SiteUnavailableException) throw failure
+                        prepareStartup(restored, checkConnection = failure != null, account = site, cached = cached)
                     }
                     return@saved
                 }
@@ -448,7 +447,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                 activate(current, null)
                 if (config.viewerId == -1L) {
                     val publicSite = viewerClient(config)
-                    try { checkStartupSite(current) }
+                    try { current.checkSite() }
                     catch (e: ApiException) {
                         if (e.status != 401) throw e
                         signOut(true)
@@ -456,12 +455,12 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                     }
                     siteFeed.value = publicSite
                 }
-                prepareStartup(current, checkConnection = config.viewerId != -1L, cached = cached, openWhileLoading = config.viewerId == -1L)
+                prepareStartup(current, checkConnection = config.viewerId != -1L, cached = cached)
             }
         }
     }
 
-    private suspend fun prepareStartup(current: EcoHubApi, checkConnection: Boolean, stayInSetup: Boolean = false, account: ViewerApi? = null, cached: kotlinx.coroutines.Deferred<Home?>? = null, openWhileLoading: Boolean = false, onReady: () -> Unit = {}) {
+    private suspend fun prepareStartup(current: EcoHubApi, checkConnection: Boolean, stayInSetup: Boolean = false, account: ViewerApi? = null, cached: kotlinx.coroutines.Deferred<Home?>? = null, onReady: () -> Unit = {}) {
         startupJob?.cancel()
         val generation = ++startupGeneration
         val setupScreen = state.value.screen
@@ -481,9 +480,9 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         val snapshot = if (cached != null) cached.await() else withContext(Dispatchers.IO) { store.cachedHome(current.config.scope) }
         val cachedHome = snapshot?.takeIf { it.banners.isNotEmpty() || it.shelves.any { shelf -> shelf.movies.isNotEmpty() } }
         val homeReady = kotlinx.coroutines.CompletableDeferred<Unit>()
-        if (cachedHome != null || openWhileLoading) {
+        if (cachedHome != null) {
             onReady()
-            mutable.value = ready.copy(home = cachedHome ?: Home(), loadingHome = cachedHome == null, announcement = unreadAnnouncement(current))
+            mutable.value = ready.copy(home = cachedHome, announcement = unreadAnnouncement(current))
             homeReady.complete(Unit)
         } else if (!stayInSetup) mutable.value = local.copy(busy = true)
         val requestedHomeGeneration = homeGeneration
@@ -504,7 +503,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                                 onReady()
                                 mutable.value = ready.copy(home = home, announcement = unreadAnnouncement(current))
                                 homeReady.complete(Unit)
-                            } else mutable.update { it.copy(home = home, loadingHome = false, homeError = null, announcement = unreadAnnouncement(current)) }
+                            } else mutable.update { it.copy(home = home, announcement = unreadAnnouncement(current)) }
                             true
                         }
                     }
@@ -532,11 +531,6 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                 throw cancelled
             } catch (error: Exception) {
                 if (!homeReady.isCompleted) homeReady.completeExceptionally(error)
-                else if (generation == startupGeneration && requestedHomeGeneration == homeGeneration) {
-                    if (error is ApiException && error.status == 401 && account != null) signOut(true)
-                    else mutable.update { if (it.loadingHome) it.copy(loadingHome = false,
-                        homeError = error.message ?: "首页加载失败") else it }
-                }
             }
         }
         startupJob = bootstrap
@@ -675,7 +669,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                 else reloadCategories()
             }
             Screen.SEARCH -> Unit
-            Screen.HOME -> if (!state.value.loadingHome && state.value.home.shelves.isEmpty() && state.value.home.banners.isEmpty()) refreshHome()
+            Screen.HOME -> if (state.value.home.shelves.isEmpty()) refreshHome()
             else -> Unit
         }
     }
@@ -714,7 +708,6 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         val current = api ?: return
         featuredJob?.cancel()
         homeGeneration++
-        mutable.update { it.copy(loadingHome = false, homeError = null) }
         retry = ::refreshHome
         work {
             val home = current.home()

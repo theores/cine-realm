@@ -2,11 +2,12 @@ package com.watchtv.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
-import androidx.compose.runtime.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -19,22 +20,20 @@ import com.watchtv.data.StartupStage
 @Composable
 fun StartupScreen(stage: StartupStage, error: String?, onRetry: () -> Unit, onSource: () -> Unit) {
     if (error == null) {
-        var slow by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { kotlinx.coroutines.delay(1800); slow = true }
         Column(Modifier.fillMaxSize().background(StudioColors.Television).windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 18.dp).testTag("startup-connection")) {
-            Box(Modifier.height(64.dp), contentAlignment = Alignment.CenterStart) { BrandSignature(34.dp) }
-            Column(Modifier.fillMaxWidth().weight(1f).padding(bottom = 64.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                ActivitySpinner(Modifier.size(24.dp), color = StudioColors.Secondary)
-                if (slow) {
-                    Text(when (stage) {
-                        StartupStage.CATALOG, StartupStage.WARMING -> "正在加载首页"
-                        StartupStage.RETRYING -> "正在重新连接"
-                        else -> "连接站点所需时间较长"
-                    }, color = Muted, fontSize = 14.sp)
-                    FocusButton("重试", onClick = onRetry)
+            .padding(20.dp).testTag("startup-skeleton"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BrandSignature(32.dp)
+                Spacer(Modifier.weight(1f))
+                if (stage == StartupStage.RETRYING) Text("正在重连", color = Muted, fontSize = 13.sp)
+                ActivitySpinner(Modifier.padding(start = 10.dp).size(18.dp), color = StudioColors.Secondary)
+            }
+            val fill = Color.White.copy(.055f)
+            Box(Modifier.fillMaxWidth().weight(1.4f).background(fill, RoundedCornerShape(20.dp)))
+            Box(Modifier.width(112.dp).height(18.dp).background(fill, RoundedCornerShape(9.dp)))
+            Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                repeat(if (LocalWideMode.current) 5 else 3) {
+                    Box(Modifier.fillMaxHeight().weight(1f).background(fill, RoundedCornerShape(14.dp)))
                 }
             }
         }

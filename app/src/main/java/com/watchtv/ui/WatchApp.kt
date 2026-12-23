@@ -190,12 +190,6 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
                     PageScaffold(snapshot, model, first, wide, holder, if (active) session else null,
                         liveSession, remote, active, { !startupHeroFocused }, { startupHeroFocused = true },
                         { visible -> livePreviewCount = (livePreviewCount + if (visible) 1 else -1).coerceAtLeast(0) }) { activity?.finish() }
-                    if (!wide && snapshot.screen == Screen.HOME) {
-                        val inset = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
-                        if (inset > 0.dp) Box(Modifier.fillMaxWidth().height(inset + 22.dp)
-                            .background(androidx.compose.ui.graphics.Brush.verticalGradient(
-                                0f to Color.Black.copy(.46f), .55f to Color.Black.copy(.28f), 1f to Color.Transparent)))
-                    }
                 }
             }
             val accountPanel by model.accountPanel.collectAsStateWithLifecycle()

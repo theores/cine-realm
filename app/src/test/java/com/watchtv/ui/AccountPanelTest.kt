@@ -83,49 +83,6 @@ class AccountPanelTest {
         }
     }
 
-    @Test fun verifiedGuestCanNavigateWhileFirstHomeIsBlocked() {
-        val app = RuntimeEnvironment.getApplication()
-        val release = java.util.concurrent.CountDownLatch(1)
-        okhttp3.mockwebserver.MockWebServer().use { server ->
-            server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
-                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse {
-                    val data = when (request.requestUrl!!.encodedPath) {
-                        "/api/config/basic" -> """{"state":true,"privateAccess":false}"""
-                        "/api/home" -> {
-                            release.await(12, java.util.concurrent.TimeUnit.SECONDS)
-                            """{"banners":[],"list":[]}"""
-                        }
-                        else -> "[]"
-                    }
-                    return okhttp3.mockwebserver.MockResponse().setBody("""{"code":0,"data":$data}""")
-                }
-            }
-            val origin = server.url("/").toString().trimEnd('/')
-            com.watchtv.data.LocalStore(app).saveAccount(com.watchtv.data.ServerConfig(origin, viewerId = -1L))
-            val model = AppViewModel(app, false)
-            compose.setContent { androidx.compose.material3.Text(model.state.collectAsState().value.screen.name) }
-            try {
-                compose.runOnIdle { model.startSaved() }
-                try {
-                    compose.waitUntil(5000) { compose.runOnIdle { }; model.state.value.loadingHome || model.state.value.error != null }
-                } catch (failure: Throwable) {
-                    val current = model.state.value
-                    throw AssertionError("screen=${current.screen} busy=${current.busy} error=${current.error} requests=${server.requestCount} path=${server.takeRequest(1, java.util.concurrent.TimeUnit.SECONDS)?.path}", failure)
-                }
-                assertNull(model.state.value.error)
-                assertEquals(com.watchtv.Screen.HOME, model.state.value.screen)
-                compose.runOnIdle { model.navigate(com.watchtv.Screen.MINE) }
-                release.countDown()
-                compose.waitUntil(5000) { compose.runOnIdle { }; !model.state.value.loadingHome }
-                assertEquals(com.watchtv.Screen.MINE, model.state.value.screen)
-                assertNull(model.state.value.homeError)
-            } finally {
-                release.countDown()
-                com.watchtv.data.LocalStore(app).disconnect()
-            }
-        }
-    }
-
     @Test fun publicSiteOpensWithoutLoginAndPrivateRestartBlocksCachedHome() {
         val app = RuntimeEnvironment.getApplication()
         app.getSharedPreferences("watchtv", 0).edit().clear().commit()

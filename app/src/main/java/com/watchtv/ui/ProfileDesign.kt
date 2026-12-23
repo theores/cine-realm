@@ -57,59 +57,44 @@ internal fun IdentityCard(state: AppState, open: () -> Unit, scan: () -> Unit) {
 }
 
 @Composable
-internal fun ProfileGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xff1c1c1e)), content = content)
-}
-
-@Composable
-internal fun ProfileCaption(label: String) {
-    Text(label, Modifier.padding(start = 16.dp, bottom = 8.dp), fontSize = 14.sp, color = Color(0xff98989f))
-}
-
-@Composable
 internal fun GuestIdentity(modifier: Modifier, login: () -> Unit) {
-    ProfileGroup(modifier) {
-        Row(Modifier.fillMaxWidth().tvRowFocus().clickable(role = Role.Button, onClick = login)
-            .padding(16.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-            androidx.compose.foundation.Canvas(Modifier.size(60.dp).clip(CircleShape)) {
-                drawCircle(Color(0xff8e8e93))
-                drawCircle(Color.White, size.width * .165f, center.copy(y = size.height * .35f))
-                drawCircle(Color.White, size.width * .355f, center.copy(y = size.height * .94f))
+    Row(modifier.fillMaxWidth().tvRowFocus().clip(RoundedCornerShape(16.dp))
+        .clickable(role = Role.Button, onClick = login).padding(horizontal = 4.dp, vertical = 18.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        androidx.compose.foundation.Canvas(Modifier.size(68.dp).clip(CircleShape)) {
+            drawCircle(Brush.linearGradient(listOf(Color(0xff91b8ea), Color(0xff4d5f95))))
+            val w = size.width
+            drawCircle(Color(0xfff4f7ff), .16f * w, center.copy(y = w * .37f))
+            drawCircle(Color(0xffdceaff), .36f * w, center.copy(y = w * .94f))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("登录", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                NavIcon("chevron", Color.White, Modifier.padding(start = 6.dp).size(18.dp))
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("登录", color = Color(0xff409cff), fontSize = 21.sp, fontWeight = FontWeight.Medium)
-                Text("同步收藏和播放进度", color = Color(0xffaeaeb2), fontSize = 14.sp)
-            }
-            NavIcon("chevron", Color(0xff636366), Modifier.size(16.dp))
+            Text("跨设备同步收藏和播放进度", color = StudioColors.Secondary, fontSize = 14.sp)
         }
     }
 }
 
 @Composable
 internal fun EmptyCollection(modifier: Modifier, browse: () -> Unit) {
-    ProfileGroup(modifier) {
-        Row(Modifier.fillMaxWidth().tvRowFocus().clickable(role = Role.Button, onClick = browse)
-            .padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            ProfileGlyph("favorite")
-            Text("暂无收藏", Modifier.weight(1f).padding(start = 12.dp), color = Color.White, fontSize = 17.sp)
-            Text("去片库", Modifier.padding(end = 6.dp), color = Color(0xff409cff), fontSize = 16.sp)
-            NavIcon("chevron", Color(0xff636366), Modifier.size(16.dp))
+    val shape = RoundedCornerShape(16.dp)
+    Row(modifier.fillMaxWidth().heightIn(min = 106.dp).tvRowFocus(shape).clip(shape)
+        .background(Brush.horizontalGradient(listOf(Color(0xff202b40), Color(0xff172033))))
+        .clickable(role = Role.Button, onClick = browse).padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("还没有收藏影片", fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = Color.White)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("去片库逛逛", fontSize = 14.sp, color = Color(0xff9fcaff))
+                NavIcon("chevron", Color(0xff9fcaff), Modifier.size(15.dp))
+            }
         }
-    }
-}
-
-@Composable
-private fun ProfileGlyph(icon: String) {
-    val tint = when (icon) {
-        "favorite" -> Color(0xffff375f)
-        "refresh" -> Color(0xff0a84ff)
-        "devices" -> Color(0xff5e5ce6)
-        "lock" -> Color(0xff30b05a)
-        else -> Color(0xff787880)
-    }
-    Box(Modifier.size(29.dp).background(tint, RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) {
-        NavIcon(icon, Color.White, Modifier.size(20.dp))
+        androidx.compose.foundation.Canvas(Modifier.size(1.dp, 68.dp)) {
+            repeat(9) { drawCircle(Color.White.copy(.24f), 1.dp.toPx(), center.copy(y = (2 + it * 8).dp.toPx())) }
+        }
+        NavIcon("favorite", Color(0xffabcaff), Modifier.padding(start = 22.dp, end = 5.dp).size(32.dp))
     }
 }
 
@@ -117,14 +102,14 @@ private fun ProfileGlyph(icon: String) {
 internal fun ProfileRow(title: String, icon: String, divider: Boolean = true,
                         value: String = "", click: () -> Unit) {
     Row(Modifier.then(rememberPageFocus("row:$title")).fillMaxWidth().tvRowFocus()
-        .clickable(role = Role.Button, onClick = click).padding(horizontal = 16.dp)
-        .heightIn(min = if (LocalTvMode.current) 60.dp else 50.dp), verticalAlignment = Alignment.CenterVertically) {
-        ProfileGlyph(icon)
-        Text(title, Modifier.weight(1f).padding(start = 12.dp), color = Color.White, fontSize = 17.sp)
-        if (value.isNotEmpty()) Text(value, Modifier.padding(end = 6.dp), color = Color(0xff98989f), fontSize = 16.sp)
-        NavIcon("chevron", Color(0xff636366), Modifier.size(16.dp))
+        .clickable(role = Role.Button, onClick = click).padding(horizontal = 4.dp)
+        .heightIn(min = if (LocalTvMode.current) 60.dp else 58.dp), verticalAlignment = Alignment.CenterVertically) {
+        NavIcon(icon, Color(0xffb8c7df), Modifier.size(23.dp))
+        Text(title, Modifier.weight(1f).padding(start = 13.dp), color = StudioColors.Primary, fontSize = 16.sp)
+        if (value.isNotEmpty()) Text(value, Modifier.padding(end = 6.dp), color = StudioColors.Secondary, fontSize = 14.sp)
+        NavIcon("chevron", StudioColors.Tertiary, Modifier.size(16.dp))
     }
-    if (divider) Box(Modifier.padding(start = 57.dp).fillMaxWidth().height(.5.dp).background(Color(0xff38383a)))
+    if (divider) Box(Modifier.padding(start = 40.dp).fillMaxWidth().height(.5.dp).background(StudioColors.Hairline))
 }
 
 @Composable
