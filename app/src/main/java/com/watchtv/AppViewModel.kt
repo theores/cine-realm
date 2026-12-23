@@ -185,7 +185,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         val model = android.os.Build.MODEL.orEmpty().trim()
         val label = if (model.startsWith(brand, ignoreCase = true)) model else "$brand $model".trim()
         return ViewerApi(config, saved, television = tv, tablet = app.resources.configuration.smallestScreenWidthDp >= 600,
-            deviceModel = label.take(48))
+            deviceModel = label.take(48), deviceId = store.deviceId)
     }
 
     internal fun rememberedServer() = boundOrigin ?: store.loginOrigin

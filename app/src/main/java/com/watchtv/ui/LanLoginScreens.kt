@@ -32,19 +32,33 @@ internal fun LoginLanding(state: AppState, model: AppViewModel, first: FocusRequ
     val tv = LocalTvMode.current
     val panel by model.accountPanel.collectAsStateWithLifecycle()
     fun manual() = model.showAccount(model.rememberedServer())
-    Box(Modifier.fillMaxSize().brandBackdrop(wide = tv).padding(24.dp), contentAlignment = Alignment.Center) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(44.dp)) {
-            var refresh by remember { mutableIntStateOf(0) }
-            if (tv) TvLoginCode(active && panel == null, refresh, model::receiveLan)
-            Column(Modifier.widthIn(max = 342.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                BrandSignature(42.dp)
-                Text(if (tv) "扫码登录电视" else "欢迎使用${com.watchtv.BuildConfig.NAME}", fontSize = 32.sp, color = Color.White, fontWeight = FontWeight.Bold)
-                if (tv) Text("手机与电视连入同一可信网络，用相机或${com.watchtv.BuildConfig.NAME}扫码。二维码 3 分钟内有效。", color = StudioColors.Secondary, lineHeight = 23.sp)
-                state.syncMessage?.let { Text(it, color = StudioColors.Orange) }
-                AccountAction(if (model.rememberedServer().isEmpty()) "输入服务器地址" else "账号密码登录",
-                    Modifier.fillMaxWidth().focusRequester(first)) { manual() }
-                if (tv) AccountAction("刷新二维码", Modifier.fillMaxWidth(), plain = true) { refresh++ }
+    var refresh by remember { mutableIntStateOf(0) }
+    Box(Modifier.fillMaxSize().background(Color(0xff0c1017)).windowInsetsPadding(WindowInsets.safeDrawing)
+        .padding(24.dp), contentAlignment = Alignment.Center) {
+        Row(Modifier.widthIn(max = 860.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center) {
+            if (tv) {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("扫码登录电视", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
+                    TvLoginCode(active && panel == null, refresh, model::receiveLan)
+                    AccountAction("刷新二维码", plain = true) { refresh++ }
+                }
+                Spacer(Modifier.width(1.dp).height(274.dp).background(Color.White.copy(.12f)))
+            }
+            Box(Modifier.weight(1.1f).padding(horizontal = 22.dp), contentAlignment = Alignment.Center) {
+                Column(Modifier.widthIn(max = 350.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    BrandSignature(44.dp)
+                    if (tv) {
+                        Text("手机与电视连接同一网络", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+                        Text("用手机相机或${com.watchtv.BuildConfig.NAME}扫描左侧二维码，在手机上完成登录。二维码 3 分钟内有效。",
+                            color = StudioColors.Secondary, lineHeight = 22.sp, fontSize = 15.sp)
+                    }
+                    state.syncMessage?.let { Text(it, color = StudioColors.Orange) }
+                    AccountAction(if (model.rememberedServer().isEmpty()) "输入服务器地址" else "账号密码登录",
+                        Modifier.fillMaxWidth().focusRequester(first)) { manual() }
+                }
             }
         }
     }
@@ -132,7 +146,7 @@ internal fun PairLogin(model: AppViewModel, config: ServerConfig, signedIn: (Vie
         }
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("扫码登录", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        if (LocalWideMode.current) Text("扫码登录", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         if (link.isNotEmpty()) {
             val bitmap = remember(link) {
                 BarcodeEncoder().encodeBitmap(link, BarcodeFormat.QR_CODE, 0, 0,
@@ -142,7 +156,8 @@ internal fun PairLogin(model: AppViewModel, config: ServerConfig, signedIn: (Vie
                 .background(Color.White, RoundedCornerShape(12.dp)).padding(5.dp)) {
                 Image(bitmap, "扫码登录", Modifier.fillMaxSize(), filterQuality = FilterQuality.None)
             }
-            Text("用手机相机或映界扫一扫", color = StudioColors.Secondary, fontSize = 14.sp)
+            Text("用另一台设备扫码确认", color = Color.White, fontSize = 15.sp)
+            Text("手机相机或映界扫一扫  ·  2 分钟内有效", color = StudioColors.Secondary, fontSize = 12.sp)
         } else if (error.isNotEmpty()) {
             Text(error, color = StudioColors.Secondary)
             AccountAction("刷新二维码") { refresh++ }

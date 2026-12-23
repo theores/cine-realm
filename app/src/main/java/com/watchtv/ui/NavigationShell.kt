@@ -47,7 +47,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.watchtv.AppState
 import com.watchtv.Screen
-import kotlinx.coroutines.Job
+import androidx.compose.ui.input.nestedscroll.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -66,16 +68,36 @@ private fun tabPosition(index: Int) = animateFloatAsState(index.coerceAtLeast(0)
     else androidx.compose.animation.core.snap(), label = "selectedTab")
 
 @Composable
-private fun TabLabel(icon: String, label: String, active: Boolean, scale: Float = 1f) {
+private fun TabLabel(icon: String, label: String, active: Boolean, scale: Float = 1f, collapse: Float = 0f) {
     val tint = if (active) Color(0xff78caff) else Color(0xffc3c6d2)
     NavIcon(icon, tint, Modifier.size((23 * scale).dp))
-    Text(label, Modifier.padding(top = (3 * scale).dp), color = tint, maxLines = 1,
-        fontSize = (11 * scale).sp, lineHeight = (13 * scale).sp, fontWeight = FontWeight.SemiBold)
+    if (collapse < .99f) Text(label, Modifier.height((16 * scale * (1f - collapse)).dp)
+        .graphicsLayer { alpha = 1f - collapse; translationY = 4.dp.toPx() * collapse },
+        color = tint, maxLines = 1, fontSize = (11 * scale).sp, lineHeight = (16 * scale).sp, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable
 fun MobileShell(screen: Screen, onNavigate: (Screen) -> Unit, onSearch: () -> Unit, content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize()) {
+    val threshold = with(LocalDensity.current) { 14.dp.toPx() }
+    var compact by remember(screen) { mutableStateOf(false) }
+    val scroll = remember(screen, threshold) {
+        object : NestedScrollConnection {
+            var travel = 0f
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || consumed.y == 0f) return Offset.Zero
+                if (travel * consumed.y < 0) travel = 0f
+                travel += consumed.y
+                if (travel <= -threshold) compact = true
+                if (travel >= threshold * .55f || available.y > 0f) compact = false
+                return Offset.Zero
+            }
+        }
+    }
+    val progress by animateFloatAsState(if (compact) 1f else 0f,
+        if (LocalInteractionEffects.current) androidx.compose.animation.core.spring(dampingRatio = .81f, stiffness = 430f)
+        else androidx.compose.animation.core.snap(), label = "compactBar")
+    val collapse = progress.coerceIn(0f, 1f)
+    Box(Modifier.fillMaxSize().nestedScroll(scroll)) {
         val blur = android.os.Build.VERSION.SDK_INT >= 31 && androidx.compose.ui.platform.LocalView.current.isHardwareAccelerated
         val scene = if (blur) rememberGraphicsLayer() else null
         Box(Modifier.fillMaxSize().then(if (scene == null) Modifier else Modifier.drawWithContent {
@@ -87,7 +109,7 @@ fun MobileShell(screen: Screen, onNavigate: (Screen) -> Unit, onSearch: () -> Un
         val tint = remember(blur) { Brush.verticalGradient(if (blur)
             listOf(Color(0x84333b4c), Color(0xad111520)) else listOf(Color(0xcf292f3e), Color(0xdf131824))) }
         Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = 18.dp, vertical = 10.dp)
-            .widthIn(max = 470.dp).fillMaxWidth().height(66.dp).testTag("primary-navigation")
+            .widthIn(max = 470.dp).fillMaxWidth(1f - .20f * progress).height((66 - 14 * progress).dp).testTag("primary-navigation")
             .clip(shape).border(.8.dp, glassRim, shape)) {
             // Replay the page behind the tab bar only. Never capture the tab bar itself.
             if (scene != null) Box(Modifier.matchParentSize().graphicsLayer {
@@ -109,9 +131,9 @@ fun MobileShell(screen: Screen, onNavigate: (Screen) -> Unit, onSearch: () -> Un
                 tabs.forEach { (route, label, icon) ->
                     val active = screen == route
                     Column(Modifier.weight(1f).fillMaxHeight().pressMotion().clip(RoundedCornerShape(28.dp))
-                        .semantics { selected = active }.clickable(role = Role.Tab) { onNavigate(route) },
+                        .semantics { selected = active; if (collapse >= .99f) contentDescription = label }.clickable(role = Role.Tab) { onNavigate(route) },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        TabLabel(icon, label, active)
+                        TabLabel(icon, label, active, 1f - .07f * collapse, collapse)
                     }
                 }
             }
@@ -129,8 +151,6 @@ fun TvShell(state: AppState, onNavigate: (Screen) -> Unit, onExit: () -> Unit,
     val contentFocus = remember { FocusRequester() }
     val preferred = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
-    var pending by remember { mutableStateOf<Job?>(null) }
-    var pendingRoute by remember { mutableStateOf<Screen?>(null) }
     var railFocused by remember { mutableStateOf(true) }
     var activeFocus by remember { mutableStateOf(homeFocus) }
     val menuFocus = remember { { activeFocus.requestFocus(); Unit } }
@@ -148,7 +168,6 @@ fun TvShell(state: AppState, onNavigate: (Screen) -> Unit, onExit: () -> Unit,
             runCatching { activeFocus.requestFocus() }
         }
     }
-    DisposableEffect(remoteControls) { onDispose { pending?.cancel(); pendingRoute = null } }
     BackHandler(enabled = remoteControls || state.screen != Screen.HOME) {
         if (!remoteControls) navigate(Screen.HOME)
         else if (!railFocused) activeFocus.requestFocus() else exitDialog = true
@@ -162,14 +181,9 @@ fun TvShell(state: AppState, onNavigate: (Screen) -> Unit, onExit: () -> Unit,
                 .onFocusChanged { railFocused = it.hasFocus }.focusGroup()
                 .onPreviewKeyEvent {
                     if (remoteControls && it.type == KeyEventType.KeyDown && it.key == Key.DirectionRight) {
-                        val target = pendingRoute ?: currentScreen
-                        val changingPage = target != currentScreen
-                        pending?.cancel()
-                        pendingRoute = null
-                        if (changingPage) navigate(target)
+                        val target = currentScreen
                         scope.launch {
                             withFrameNanos { }
-                            if (changingPage) withFrameNanos { }
                             if (currentScreen == target && railFocused) {
                                 val enteredHome = target == Screen.HOME && !restoresPageFocus &&
                                     runCatching { preferred.requestFocus() }.getOrDefault(false)
@@ -200,18 +214,7 @@ fun TvShell(state: AppState, onNavigate: (Screen) -> Unit, onExit: () -> Unit,
                                 val requester = if (route == Screen.HOME) homeFocus else remember(route) { FocusRequester() }
                                 val active = state.screen == route
                                 if (active) SideEffect { activeFocus = requester }
-                                val action = { navigate(route) }
-                                TvMenuItem(label, icon, active, unit, itemHeight, requester,
-                                    onFocus = {
-                                        pending?.cancel()
-                                        pendingRoute = route.takeIf { remoteControls && it != currentScreen }
-                                        if (pendingRoute != null) pending = scope.launch {
-                                            // 同一帧的方向键只提交最后一个焦点位置。
-                                            withFrameNanos { }
-                                            pendingRoute = null
-                                            if (railFocused && route != currentScreen) navigate(route)
-                                        }
-                                    }, onClick = { pending?.cancel(); pendingRoute = null; action() })
+                                TvMenuItem(label, icon, active, unit, itemHeight, requester) { navigate(route) }
                             }
                         }
                     }
@@ -273,11 +276,11 @@ internal fun StudioExitDialog(onDismiss: () -> Unit, onExit: () -> Unit) {
 
 @Composable
 private fun TvMenuItem(label: String, icon: String, active: Boolean, unit: Float, height: androidx.compose.ui.unit.Dp, requester: FocusRequester,
-    onFocus: () -> Unit, onClick: () -> Unit) {
+    onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(50)
     Column(Modifier.fillMaxWidth().height(height).pressMotion().focusRequester(requester)
-        .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() }
+        .onFocusChanged { focused = it.isFocused }
         .clip(shape).remoteHighlight(focused, shape)
         .semantics { selected = active }.clickable(role = Role.Tab, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {

@@ -217,7 +217,7 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
                 SiteNoticeDialog(announcement, { dismissedNotice = true }) { model.acknowledgeAnnouncement(announcement) }
             }
             val canNotify = accountPanel == null && state.screen == Screen.HOME && (announcement == null || dismissedNotice) && !castPicker && !castRemotePage
-            LaunchedEffect(canNotify) { if (canNotify) { kotlinx.coroutines.delay(2400); updater.check(false) } }
+            LaunchedEffect(canNotify) { if (canNotify) { kotlinx.coroutines.delay(2400); updater.checkForUpdates(false) } }
             if (canNotify || (accountPanel == null && state.screen == Screen.MINE)) UpdateDialog(updater)
             val castLiveModel: LiveSourceViewModel = liveSourceModel()
             val siteFeed by model.siteChannels.collectAsStateWithLifecycle()

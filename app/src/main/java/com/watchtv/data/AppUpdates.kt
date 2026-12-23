@@ -57,12 +57,13 @@ internal fun siteRelease(json: JSONObject, origin: String, installed: Int): Rele
     return Release(version, code, json.optString("notes").take(16000), "$origin/api/cine-realm.apk", size, digest)
 }
 
-internal enum class Step { Current, Failed, Available, Downloading, Ready, Permission }
+internal enum class Step { Checking, Current, Failed, Available, Downloading, Ready, Permission }
 internal data class UpdateState(val step: Step, val release: Release? = null, val progress: Int = 0, val message: String = "")
 
-internal class AppUpdates(app: Application) : AndroidViewModel(app) {
+internal class AppUpdates @JvmOverloads constructor(app: Application,
+    private val client: OkHttpClient = OkHttpClient.Builder().followSslRedirects(false)
+        .callTimeout(120, TimeUnit.SECONDS).build()) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("updates", 0)
-    private val client by lazy { OkHttpClient.Builder().followSslRedirects(false).callTimeout(120, TimeUnit.SECONDS).build() }
     private val channel = app.getSharedPreferences("installation", 0).getString("origin", null)
     private val localClient by lazy { client.newBuilder().followRedirects(false).build() }
     val autoInstall = MutableStateFlow(prefs.getBoolean("autoInstall", false))
@@ -75,7 +76,7 @@ internal class AppUpdates(app: Application) : AndroidViewModel(app) {
         pending.timeout().timeout(12, TimeUnit.SECONDS)
         call = pending
         return pending.execute().use {
-            check(it.isSuccessful)
+            check(it.isSuccessful) { "HTTP ${it.code}" }
             JSONObject(it.body!!.string())
         }
     }
@@ -96,11 +97,13 @@ internal class AppUpdates(app: Application) : AndroidViewModel(app) {
         close()
     }
 
-    fun check(manual: Boolean) {
+    fun checkForUpdates(manual: Boolean) {
+        if (state.value?.step in setOf(Step.Checking, Step.Downloading, Step.Ready, Step.Permission)) return
         val now = System.currentTimeMillis()
         if (!manual && (BuildConfig.DEBUG || job?.isActive == true || state.value != null ||
                 now - prefs.getLong("last", 0) in 0 until 86_400_000L)) return
         close()
+        if (manual) state.value = UpdateState(Step.Checking)
         val repo = BuildConfig.REPO
         job = viewModelScope.launch {
             try {
@@ -112,6 +115,7 @@ internal class AppUpdates(app: Application) : AndroidViewModel(app) {
                             return@withContext release
                     } catch (e: CancellationException) { throw e }
                     catch (_: Exception) { ensureActive() }
+                    ensureActive()
                     parseRelease(metadata("https://api.github.com/repos/$repo/releases/latest"), repo, BuildConfig.VERSION_CODE)
                 }
                 prefs.edit().putLong("last", now).apply()
@@ -119,9 +123,15 @@ internal class AppUpdates(app: Application) : AndroidViewModel(app) {
                     state.value = UpdateState(Step.Available, result)
                 else if (manual) state.value = UpdateState(Step.Current)
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) {
+            catch (e: Exception) {
                 ensureActive()
-                if (manual) state.value = UpdateState(Step.Failed, message = "暂时无法获取版本信息，请检查网络后重试。")
+                val reason = when (e) {
+                    is java.io.InterruptedIOException -> "连接超时，请稍后重试。"
+                    is java.io.IOException -> "无法连接更新服务，请检查网络后重试。"
+                    is IllegalStateException -> "更新服务暂时不可用（${e.message}）"
+                    else -> "版本信息格式异常，请稍后重试。"
+                }
+                if (manual) state.value = UpdateState(Step.Failed, message = reason)
             }
         }
     }

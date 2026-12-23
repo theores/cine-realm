@@ -72,12 +72,12 @@ internal fun Modifier.focusLift(focused: Boolean, factor: Float = 1.045f): Modif
 }
 
 @Composable
-internal fun AccessLayout(modifier: Modifier = Modifier, side: (@Composable () -> Unit)? = null, content: @Composable BoxScope.() -> Unit) {
+internal fun AccessLayout(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     val wide = LocalWideMode.current
     Box(modifier.fillMaxSize().brandBackdrop(wide).windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
         if (wide) Row(Modifier.fillMaxSize().padding(horizontal = 32.dp),
             horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(.85f), contentAlignment = Alignment.Center) { if (side != null) side() else BrandSignature(94.dp, stacked = true) }
+            Box(Modifier.weight(.85f), contentAlignment = Alignment.Center) { BrandSignature(94.dp, stacked = true) }
             Box(Modifier.weight(1.15f).padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.widthIn(max = 504.dp).fillMaxWidth().sheetSurface().padding(18.dp), content = content)
             }

@@ -351,7 +351,16 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
                 StudioSection("应用")
                 StudioGroup(Modifier.fillMaxWidth()) {
                     ProfileRow("应用设置", "settings", Color(0xff707682), click = onSettings)
-                    ProfileRow("检查更新", "refresh", StudioColors.Blue) { updater?.check(true) }
+                    val update = updater?.state?.collectAsState()?.value
+                    val updateLabel = when (update?.step) {
+                        com.watchtv.data.Step.Checking -> "检查中…"
+                        com.watchtv.data.Step.Downloading -> "${update.progress}%"
+                        com.watchtv.data.Step.Available -> "新版 ${update.release?.version}"
+                        com.watchtv.data.Step.Current -> "已是最新版"
+                        com.watchtv.data.Step.Failed -> "重试"
+                        else -> "当前 v${com.watchtv.BuildConfig.VERSION_NAME}"
+                    }
+                    ProfileRow("检查更新", "refresh", StudioColors.Blue, value = updateLabel) { updater?.checkForUpdates(true) }
                     ProfileRow("关于应用", "info", Color(0xff248b80), false, "v${com.watchtv.BuildConfig.VERSION_NAME}") { feedback = true }
                 }
             }

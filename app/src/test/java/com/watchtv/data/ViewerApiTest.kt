@@ -123,15 +123,24 @@ class ViewerApiTest {
             assertNull(site.viewer)
         }
     }
-    @Test fun siteLiveUsesPagedFrontApiAndIgnoresEmptyChannels() = runBlocking {
+    @Test fun siteLiveUsesNativeChannelPagesWithAllRoutes() = runBlocking {
         MockWebServer().use { server ->
-            server.ok("""{"channels":[{"key":"1","name":"News","streams":[{"url":"https://media.example/live"}]}],"hasMore":true}""")
+            server.ok("""{"channels":[{"key":"1","name":"News","streams":[{"url":"http://media.example/live"},{"url":"https://media.example/backup"}]}],"hasMore":true}""")
             server.ok("""{"channels":[{"key":"2","name":"Empty","streams":[]}],"hasMore":false}""")
-            val item = server.site().channels().single()
-            assertEquals("News",item.name)
-            assertEquals("https://media.example/live",item.playInfo().url)
-            assertEquals("/hub/api/live/channels",server.takeRequest().requestUrl!!.encodedPath)
-            assertEquals("2",server.takeRequest().requestUrl!!.queryParameter("page"))
+            val api = ViewerApi(ServerConfig.parse(server.url("/hub").toString()),
+                "ecohub_auth_token=test; Path=/", OkHttpClient(), deviceId = "device")
+            val item = api.channels().single()
+            assertEquals("News", item.name)
+            assertEquals(listOf("http://media.example/live", "https://media.example/backup"), item.urls)
+            val request = server.takeRequest()
+            assertEquals("/hub/api/live/channels", request.requestUrl!!.encodedPath)
+            assertEquals("200", request.requestUrl!!.queryParameter("pageSize"))
+            assertEquals("false", request.requestUrl!!.queryParameter("httpsOnly"))
+            assertEquals("device", request.getHeader("X-Device-Id"))
+            assertTrue(request.getHeader("User-Agent")!!.startsWith("EcoHub-Android/"))
+            assertTrue(request.getHeader("Cookie")!!.contains("ecohub_auth_token=test"))
+            assertNull(request.getHeader("X-Provide-Key"))
+            assertEquals("2", server.takeRequest().requestUrl!!.queryParameter("page"))
         }
     }
 

@@ -423,6 +423,9 @@ class V3InteractionTest {
         compose.runOnIdle { assertTrue(destinations.isEmpty()) }
         compose.onNodeWithText("片库").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         compose.mainClock.advanceTimeBy(64)
+        compose.runOnIdle { assertTrue(destinations.isEmpty()) }
+        compose.onNodeWithText("片库").assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.mainClock.advanceTimeBy(64)
         compose.runOnIdle { assertEquals(listOf(com.watchtv.Screen.LIBRARY), destinations) }
         compose.mainClock.autoAdvance = true
     }
@@ -802,6 +805,9 @@ class V3InteractionTest {
         compose.onNodeWithTag("primary-navigation").assertExists()
         val searchMenu = compose.onNode(hasText("搜索") and hasAnyAncestor(hasTestTag("primary-navigation")))
         searchMenu.performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        compose.mainClock.advanceTimeBy(64)
+        compose.runOnIdle { assertEquals(com.watchtv.Screen.HISTORY, model.state.value.screen) }
+        searchMenu.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
         compose.mainClock.advanceTimeBy(64)
         val input = compose.onNodeWithTag("tv-search-input").fetchSemanticsNode().boundsInRoot
         val body = compose.onNodeWithTag("tv-search-body").fetchSemanticsNode().boundsInRoot

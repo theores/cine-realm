@@ -63,7 +63,7 @@ internal class SiteCookies(private val site: HttpUrl, saved: String = "") : Cook
 
 internal class ViewerApi(val config: ServerConfig, saved: String = "", base: OkHttpClient = SourceTls.client,
                          private val television: Boolean = false, private val tablet: Boolean = false,
-                         private val deviceModel: String = "") {
+                         private val deviceModel: String = "", private val deviceId: String = "") {
     private val jar = SiteCookies(config.endpoint("login"), saved)
     val client = base.newBuilder().cookieJar(jar).followRedirects(false).followSslRedirects(false).build()
     var viewer: Viewer? = null
@@ -74,7 +74,9 @@ internal class ViewerApi(val config: ServerConfig, saved: String = "", base: OkH
     private suspend fun request(path: String, method: String = "GET", json: JSONObject = JSONObject(),
                                 query: Map<String, String> = emptyMap(), upload: RequestBody? = null): Any? = withContext(Dispatchers.IO) {
         val req = Request.Builder().url(config.endpoint(path, query))
-            .header("User-Agent", if (television) "CineRealm/AndroidTV" else "CineRealm/Android").header("Accept", "application/json")
+            .header("Accept", "application/json")
+            .header("User-Agent", "EcoHub-Android/${com.watchtv.BuildConfig.VERSION_NAME} (CineRealm)")
+        if (deviceId.isNotBlank()) req.header("X-Device-Id", deviceId).header("Device-Id", deviceId)
         viewer?.let { req.header("X-EcoHub-Account", it.id.toString()) }
         if (method != "GET") req.method(method, upload ?: json.toString().toRequestBody("application/json".toMediaType()))
         client.newCall(req.build()).execute().use { response ->
@@ -198,7 +200,7 @@ internal class ViewerApi(val config: ServerConfig, saved: String = "", base: OkH
         val result = mutableListOf<LiveChannel>()
         var page = 1
         do {
-            val data = request("live/channels", query = mapOf("page" to page.toString(), "pageSize" to "100")) as JSONObject
+            val data = request("live/channels", query = mapOf("page" to page.toString(), "pageSize" to "200", "httpsOnly" to "false")) as JSONObject
             val rows = data.optJSONArray("channels")?.rows().orEmpty()
             if (rows.isEmpty()) break
             for (row in rows) {

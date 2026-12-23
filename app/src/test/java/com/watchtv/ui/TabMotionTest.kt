@@ -1,0 +1,46 @@
+package com.watchtv.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
+import com.watchtv.Screen
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], qualifiers = "w393dp-h774dp-port-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class TabMotionTest {
+    @get:Rule val compose = createComposeRule()
+    @Test fun browsingCollapsesTheBarAndReverseRestoresIt() {
+        compose.setContent {
+            WatchTheme {
+                MobileShell(Screen.HOME, {}, {}) {
+                    LazyColumn(Modifier.fillMaxSize().testTag("feed")) {
+                        items(100) { Text("item $it", Modifier.height(64.dp)) }
+                    }
+                }
+            }
+        }
+        val bar = compose.onNodeWithTag("primary-navigation")
+        bar.assertHeightIsEqualTo(66.dp)
+        compose.onNodeWithTag("feed").performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        bar.assertHeightIsEqualTo(52.dp)
+        compose.onNodeWithText("首页").assertDoesNotExist()
+        compose.onNodeWithContentDescription("首页").assertHasClickAction()
+        compose.onNodeWithTag("feed").performTouchInput { swipeDown() }
+        compose.waitForIdle()
+        bar.assertHeightIsEqualTo(66.dp)
+        compose.onNodeWithText("首页").assertIsDisplayed()
+    }
+}

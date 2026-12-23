@@ -31,6 +31,7 @@ internal fun UpdateDialog(updater: AppUpdates) {
         if (autoInstall && state.step == Step.Ready) updater.install(context, requireNotNull(release))
     }
     val title = when (state.step) {
+        Step.Checking -> "正在检查更新"
         Step.Current -> "已是最新版本"
         Step.Failed -> if (release == null) "无法检查更新" else "更新未完成"
         Step.Available -> "发现新版本"
@@ -64,6 +65,8 @@ internal fun UpdateDialog(updater: AppUpdates) {
                 if (details.isNotEmpty()) Text(details, fontSize = 15.sp)
                 if (state.step == Step.Available) Text(notes, fontSize = 15.sp, lineHeight = 23.sp)
             }
+            if (state.step == Step.Checking) androidx.compose.material3.LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth(), color = Mint)
             if (state.step == Step.Downloading) androidx.compose.material3.LinearProgressIndicator(
                 progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth(), color = Mint)
             val label = when (state.step) {
@@ -75,7 +78,8 @@ internal fun UpdateDialog(updater: AppUpdates) {
             }
             FocusButton(label, Modifier.fillMaxWidth(), requester = action, primary = true) {
                 when (state.step) {
-                    Step.Available, Step.Failed -> if (release == null) updater.check(true) else updater.download(release)
+                    Step.Available -> updater.download(requireNotNull(release))
+                    Step.Failed -> updater.checkForUpdates(true)
                     Step.Ready, Step.Permission -> updater.install(context, requireNotNull(release))
                     else -> dismiss {}
                 }

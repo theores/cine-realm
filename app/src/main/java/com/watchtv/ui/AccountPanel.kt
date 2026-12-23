@@ -190,12 +190,32 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
         } else if (page == ViewerPage.DEVICES) loadDevices()
     }
     BackHandler(enabled = busy || (signingIn && !(entry && page == ViewerPage.SITE))) { back() }
+    if (signingIn && page == ViewerPage.LOGIN) {
+        SignIn(model, site, exitLogin, busy, enteringGuest, message, name, password,
+            { name = it; message = null }, { password = it; message = null }, ::back,
+            { name = ""; email = ""; invite = ""; go(ViewerPage.SITE) }, { checkServer() }, { submit() },
+            if (mode == "closed") null else ({ go(ViewerPage.REGISTER) }),
+            guestSite?.let { config ->
+                {
+                    task {
+                        enteringGuest = true
+                        val guest = model.viewerClient(config)
+                        if (guest.privateSite()) {
+                            guestSite = null
+                            error("请登录后访问")
+                        }
+                        if (state.configured && viewer == null && state.server == config.origin) model.closeAccount()
+                        else model.connectAccount(guest)
+                    }
+                }
+            }) { client -> task { model.connectAccount(client) } }
+        return
+    }
     val form: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().then(if (signingIn && LocalWideMode.current) Modifier else Modifier.fillMaxHeight())) {
             if (signingIn) Row(Modifier.fillMaxWidth().padding(top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                if (exitLogin) AccountAction("退出应用", plain = true) { back() }
-                else if (page != ViewerPage.SITE || state.configured || LocalTvMode.current)
+                if (page != ViewerPage.SITE || state.configured || LocalTvMode.current)
                     RoundControl("返回", "back", ::back)
                 Spacer(Modifier.weight(1f))
                 if (model.boundOrigin == null && (page == ViewerPage.LOGIN || page == ViewerPage.REGISTER))
@@ -231,39 +251,15 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
                             AccountInput("服务器地址", address, modifier = Modifier.focusRequester(first), keyboard = KeyboardType.Uri) { address = it }
                             AccountAction("下一步", full.padding(top = 12.dp), enabled = !busy, loading = busy) { checkServer() }
                         }
-                        ViewerPage.LOGIN, ViewerPage.REGISTER -> {
-                            val register = page == ViewerPage.REGISTER
-                            AccountInput("账号", name, modifier = Modifier.focusRequester(first), hint = if (register) "设置用户名" else "用户名或邮箱") { name = it }
-                            if (register) AccountInput("邮箱", email, keyboard = KeyboardType.Email) { email = it }
+                        ViewerPage.LOGIN -> Unit
+                        ViewerPage.REGISTER -> {
+                            AccountInput("账号", name, modifier = Modifier.focusRequester(first), hint = "设置用户名") { name = it }
+                            AccountInput("邮箱", email, keyboard = KeyboardType.Email) { email = it }
                             AccountInput("密码", password, true) { password = it }
-                            if (register) {
-                                AccountInput("确认密码", confirm, true) { confirm = it }
-                                if (mode == "invite") AccountInput("邀请码", invite) { invite = it }
-                            }
-                            AccountAction(if (!register) "登录" else if (mode == "approval") "提交注册申请" else "注册并登录",
-                                full.padding(top = 12.dp), enabled = !busy && site != null, loading = busy && !enteringGuest) { submit() }
-                            if (!register && site == null && !busy) AccountAction("重新连接", full) { checkServer() }
-                            if (!register && (mode != "closed" || guestSite != null)) {
-                                Row(full, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (mode != "closed") AccountAction("注册新账号", Modifier.weight(1f), enabled = !busy, plain = true) {
-                                        go(ViewerPage.REGISTER)
-                                    }
-                                    guestSite?.let { config ->
-                                        AccountAction("游客访问", Modifier.weight(1f), enabled = !busy, plain = true, loading = enteringGuest) {
-                                            task {
-                                                enteringGuest = true
-                                                val guest = model.viewerClient(config)
-                                                if (guest.privateSite()) {
-                                                    guestSite = null
-                                                    error("服务器已开启私有化访问，请登录")
-                                                }
-                                                if (state.configured && viewer == null && state.server == config.origin) model.closeAccount()
-                                                else model.connectAccount(guest)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                            AccountInput("确认密码", confirm, true) { confirm = it }
+                            if (mode == "invite") AccountInput("邀请码", invite) { invite = it }
+                            AccountAction(if (mode == "approval") "提交注册申请" else "注册并登录",
+                                full.padding(top = 12.dp), enabled = !busy && site != null, loading = busy) { submit() }
                         }
                         ViewerPage.EDIT, ViewerPage.PASSWORD -> {
                             val changePassword = page == ViewerPage.PASSWORD
@@ -341,9 +337,7 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
             }
         }
     }
-    if (signingIn) AccessLayout(side = if (model.boundOrigin != null && page == ViewerPage.LOGIN && site != null && !busy) {
-        { PairLogin(model, requireNotNull(site).config) { client -> task { model.connectAccount(client) } } }
-    } else null) { form() }
+    if (signingIn) AccessLayout { form() }
     else Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
         Box(Modifier.widthIn(max = 520.dp).padding(horizontal = 20.dp)) { form() }
     }
