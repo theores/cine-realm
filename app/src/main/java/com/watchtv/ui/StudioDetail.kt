@@ -80,12 +80,9 @@ fun StudioDetailContent(state: AppState, onBack: () -> Unit, onPlay: () -> Unit,
     val preview: @Composable () -> Unit = {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             if (previewContent != null) previewContent() else {
-                val autoPlayPending = state.detailAutoPlay
                 Box(Modifier.fillMaxSize().testTag("detail-preview-surface").clickable(role = Role.Button, onClick = if (wide) onFullscreen else onPlay)) {
-                    if (!autoPlayPending) {
-                        StudioPoster(movie, Modifier.fillMaxSize(), true, PosterSize.BACKDROP)
-                        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .25f)))
-                    }
+                    StudioPoster(movie, Modifier.fillMaxSize(), true, PosterSize.BACKDROP)
+                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .25f)))
                 }
                 InlinePlayerControls(false, state.resumeMs, record?.durationMs ?: 0L, if (wide) onFullscreen else onPlay, onFullscreen,
                     onBack = if (wide) null else onBack)

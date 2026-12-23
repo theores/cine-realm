@@ -110,8 +110,14 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
             LocalAudioDecoderMode provides state.audioDecoderMode, LocalSetAudioDecoderMode provides model::setAudioDecoderMode,
             LocalLiveAutoSwitch provides state.liveAutoSwitch, LocalSetLiveAutoSwitch provides model::setLiveAutoSwitch,
             LocalLiveSwitchMessage provides state.liveSwitchMessage) {
+            val route = if (root) "primary" else com.watchtv.pageKey(state.screen)
+            val target = PageTarget(route, state.screen, state.backNavigationId)
+            val navigation = androidx.compose.animation.core.updateTransition(target, label = "secondaryNavigation")
+            // Fetch immediately, but keep player construction off the incoming slide.
+            val enteringDetail = pageAnimations && state.screen == Screen.DETAIL &&
+                navigation.currentState.key != target.key && navigation.currentState.screen != Screen.PLAYER
             val session = rememberPlaybackSession(
-                state.detail.takeIf { state.detailPlaybackRequested && state.screen in listOf(Screen.DETAIL, Screen.PLAYER) },
+                state.detail.takeIf { !enteringDetail && state.detailPlaybackRequested && state.screen in listOf(Screen.DETAIL, Screen.PLAYER) },
                 state.resumeMs, state.autoNext, { line, episode -> model.play(line, episode, true) }, model::saveProgress, state.playbackSnapshot,
                 suspendForCast = castState.active)
             LaunchedEffect(session, session?.error, session?.ready, state.vodAutoSwitch) {
@@ -168,8 +174,6 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
                 castState.error?.takeIf { !castPicker && !castState.active }?.let { android.widget.Toast.makeText(castContext, it, android.widget.Toast.LENGTH_LONG).show() }
             }
             val snapshots = remember { mutableMapOf<String, AppState>() }
-            val route = if (root) "primary" else com.watchtv.pageKey(state.screen)
-            val target = PageTarget(route, state.screen, state.backNavigationId)
             SideEffect { snapshots[route] = state }
             CompositionLocalProvider(LocalCastControls provides castControls) {
             val renderPage: @Composable (PageTarget) -> Unit = { page ->
@@ -186,6 +190,12 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
                     PageScaffold(snapshot, model, first, wide, holder, if (active) session else null,
                         liveSession, remote, active, { !startupHeroFocused }, { startupHeroFocused = true },
                         { visible -> livePreviewCount = (livePreviewCount + if (visible) 1 else -1).coerceAtLeast(0) }) { activity?.finish() }
+                    if (!wide && snapshot.screen == Screen.HOME) {
+                        val inset = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+                        if (inset > 0.dp) Box(Modifier.fillMaxWidth().height(inset + 22.dp)
+                            .background(androidx.compose.ui.graphics.Brush.verticalGradient(
+                                0f to Color.Black.copy(.46f), .55f to Color.Black.copy(.28f), 1f to Color.Transparent)))
+                    }
                 }
             }
             val accountPanel by model.accountPanel.collectAsStateWithLifecycle()
@@ -200,7 +210,7 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
                 exit = if (pageAnimations) fadeOut(tween(170)) else ExitTransition.None) {
                 Box(Modifier.fillMaxSize()) {
                 if (!pageAnimations) key(target.key) { renderPage(target) }
-                else AnimatedContent(target, Modifier.fillMaxSize().clipToBounds(), contentKey = { it.key }, transitionSpec = {
+                else navigation.AnimatedContent( Modifier.fillMaxSize().clipToBounds(), contentKey = { it.key }, transitionSpec = {
                     val video = initialState.screen in listOf(Screen.PLAYER, Screen.LIVE_PLAYER) || targetState.screen in listOf(Screen.PLAYER, Screen.LIVE_PLAYER)
                     val startup = initialState.screen == Screen.STARTUP || targetState.screen == Screen.STARTUP
                     when {
@@ -210,7 +220,7 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
                         else -> (slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } togetherWith ExitTransition.KeepUntilTransitionsFinished)
                             .apply { targetContentZIndex = 1f }.using(null)
                     }
-                }, label = "secondaryNavigation") { page ->
+                }) { page ->
                     renderPage(page)
                 }
                 if (!isTv && castState.active && currentSession == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {

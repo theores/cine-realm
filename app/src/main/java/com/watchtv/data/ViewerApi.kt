@@ -79,7 +79,9 @@ internal class ViewerApi(val config: ServerConfig, saved: String = "", base: OkH
         if (deviceId.isNotBlank()) req.header("X-Device-Id", deviceId).header("Device-Id", deviceId)
         viewer?.let { req.header("X-EcoHub-Account", it.id.toString()) }
         if (method != "GET") req.method(method, upload ?: json.toString().toRequestBody("application/json".toMediaType()))
-        client.newCall(req.build()).execute().use { response ->
+        val call = client.newCall(req.build())
+        if (path == "account/info") call.timeout().timeout(6, java.util.concurrent.TimeUnit.SECONDS)
+        call.execute().use { response ->
             val root = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
             val detail = root?.optJSONObject("data")
             if (!response.isSuccessful || root?.optInt("code", -1) != 0) {

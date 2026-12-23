@@ -288,15 +288,18 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
     val horizontal = if (wide) posterFocusGutter() else 16.dp
     val profileList = rememberLazyListState()
     PageReselectEffect { animated -> if (animated) profileList.animateScrollToItem(0) else profileList.scrollToItem(0) }
-    LazyColumn(Modifier.fillMaxSize().pageScroll().background(Brush.verticalGradient(
-        listOf(Color(0xff1c2941), Color.Transparent), endY = with(androidx.compose.ui.platform.LocalDensity.current) { 240.dp.toPx() })),
+    LazyColumn(Modifier.fillMaxSize().pageScroll().background(Color.Black),
         state = profileList, contentPadding = PaddingValues(top = 16.dp, bottom = 96.dp)) {
         if (state.viewer == null && state.configured) item {
-            GuestIdentity(Modifier.padding(horizontal = horizontal).padding(bottom = 18.dp), login)
+            GuestIdentity(Modifier.padding(horizontal = horizontal).padding(bottom = 26.dp), login)
         }
         if (state.viewer != null) item {
             Column(Modifier.padding(horizontal = horizontal).padding(bottom = 18.dp)) {
-                IdentityCard(state, { onAccount(com.watchtv.Screen.PROFILE) }, onScan)
+                ProfileGroup {
+                    Box(Modifier.padding(horizontal = 12.dp)) {
+                        IdentityCard(state, { onAccount(com.watchtv.Screen.PROFILE) }, onScan)
+                    }
+                }
                 state.syncMessage?.let { warning ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(warning, Modifier.weight(1f), color = StudioColors.Orange, fontSize = 14.sp)
@@ -306,7 +309,7 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
             }
         }
         item { Box(Modifier.padding(horizontal = horizontal)) {
-            StudioSection(if (state.viewer == null && state.favorites.isNotEmpty()) "我的收藏 (${state.favorites.size}部)" else "我的收藏")
+            ProfileCaption(if (state.viewer == null && state.favorites.isNotEmpty()) "我的收藏 (${state.favorites.size}部)" else "我的收藏")
         } }
         if (state.favorites.isEmpty()) item {
             EmptyCollection(Modifier.padding(horizontal = horizontal)) { onAccount(com.watchtv.Screen.LIBRARY) }
@@ -327,15 +330,15 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
         }
         item {
             val security: @Composable () -> Unit = {
-                StudioSection("账号与安全")
-                Column(Modifier.fillMaxWidth()) {
+                ProfileCaption("账号与安全")
+                ProfileGroup {
                     ProfileRow("修改密码", "lock") { onAccount(com.watchtv.Screen.PASSWORD) }
                     ProfileRow("登录设备", "devices", false) { onAccount(com.watchtv.Screen.DEVICES) }
                 }
             }
             val app: @Composable () -> Unit = {
-                StudioSection("设置与帮助")
-                Column(Modifier.fillMaxWidth()) {
+                ProfileCaption("设置与帮助")
+                ProfileGroup {
                     ProfileRow("应用设置", "settings", click = onSettings)
                     val update = updater?.state?.collectAsState()?.value
                     val updateLabel = when (update?.step) {
