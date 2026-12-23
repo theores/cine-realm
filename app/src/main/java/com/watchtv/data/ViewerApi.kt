@@ -77,7 +77,7 @@ internal class ViewerApi(val config: ServerConfig, saved: String = "", base: OkH
             .header("Accept", "application/json")
             .header("User-Agent", "EcoHub-Android/${com.watchtv.BuildConfig.VERSION_NAME} (CineRealm)")
         if (deviceId.isNotBlank()) req.header("X-Device-Id", deviceId).header("Device-Id", deviceId)
-        viewer?.let { req.header("X-EcoHub-Account", it.id.toString()) }
+        (viewer?.id ?: config.viewerId).takeIf { it > 0 }?.let { req.header("X-EcoHub-Account", it.toString()) }
         if (method != "GET") req.method(method, upload ?: json.toString().toRequestBody("application/json".toMediaType()))
         client.newCall(req.build()).execute().use { response ->
             val root = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
@@ -141,6 +141,7 @@ internal class ViewerApi(val config: ServerConfig, saved: String = "", base: OkH
     suspend fun info(): Viewer {
         val v = request("account/info") as JSONObject
         val id = v.getLong("id")
+        if (config.viewerId > 0 && id != config.viewerId) throw ViewerError(401, "登录账号已变更")
         val avatar = v.optString("avatar").takeIf { it.matches(Regex("/api/profile-avatar/$id/[A-Za-z0-9_-]{32}")) }
             ?.let { config.origin + it }.orEmpty()
         return Viewer(id, v.getString("userName"), v.optString("nickName"),

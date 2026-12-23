@@ -191,19 +191,8 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
         } else if (page == ViewerPage.DEVICES) loadDevices()
     }
     BackHandler(enabled = busy || (signingIn && !(entry && page == ViewerPage.SITE))) { back() }
-    if (resolving) {
-        var slow by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { kotlinx.coroutines.delay(400); slow = true }
-        Box(Modifier.fillMaxSize().background(Color(0xff0c1017)), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(22.dp)) {
-                BrandSignature(42.dp)
-                Box(Modifier.size(24.dp)) { if (slow) ActivitySpinner() }
-            }
-        }
-        return
-    }
     if (signingIn && page == ViewerPage.LOGIN) {
-        SignIn(model, site, exitLogin, busy, enteringGuest, message, name, password,
+        SignIn(model, site, exitLogin, resolving, busy, enteringGuest, message, name, password,
             { name = it; message = null }, { password = it; message = null }, ::back,
             { name = ""; email = ""; invite = ""; go(ViewerPage.SITE) }, { checkServer() }, { submit() },
             if (mode == "closed") null else ({ go(ViewerPage.REGISTER) }),

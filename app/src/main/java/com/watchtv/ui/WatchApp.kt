@@ -183,7 +183,7 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
                 Box(Modifier.fillMaxSize()
                     .then(if (snapshot.screen in listOf(Screen.PLAYER, Screen.LIVE_PLAYER)) Modifier.background(Color.Black) else Modifier.brandBackdrop(wide, false))
                     .then(if (!wide && isPrimaryPage(snapshot.screen, false))
-                        Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                        Modifier.windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                     else Modifier.pageInsets(WindowLayout.immersive(wide, snapshot.screen, false) || snapshot.screen == Screen.STARTUP))
                     .then(if (!wide && snapshot.screen == Screen.SEARCH) Modifier.imePadding() else Modifier)
                     .testTag("page-${page.key}")) {
@@ -326,7 +326,7 @@ private fun PageScaffold(state: AppState, model: AppViewModel, first: FocusReque
                 LaunchedEffect(page.backNavigationId) { restoring.value = page.restoringNavigation }
                 CompositionLocalProvider(LocalPageFocusMemory provides PageFocusMemory(lastFocus, restoring), LocalPageActive provides (active && pageActive)) {
                     val topInset = if (root && !wide && page.screen != Screen.HOME)
-                        Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)) else Modifier
+                        Modifier.windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top)) else Modifier
                     Box(Modifier.fillMaxSize().then(topInset)) {
                         AppContent(page, model, first, wide, if (active) session else null, liveSession.takeIf { page.livePlayback != null }, active && pageActive, onLivePreview)
                     }

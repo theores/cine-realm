@@ -30,7 +30,7 @@ internal class SiteCache(private val dir: File) {
 
     private fun key(site: ViewerApi, file: File): ByteArray {
         val session = site.session()
-        val viewer = site.viewer?.id ?: -1L
+        val viewer = site.viewer?.id ?: site.config.viewerId.takeIf { it > 0 } ?: -1L
         require(viewer < 0 || session.isNotBlank())
         return MessageDigest.getInstance("SHA-256").digest(
             "local-cache-v1|${if (file == channels) "channels-v2" else file.name}|${site.config.origin}|$viewer|$session".toByteArray())

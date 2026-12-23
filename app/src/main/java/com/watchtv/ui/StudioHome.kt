@@ -190,7 +190,22 @@ fun StudioHomeContent(state: AppState, wide: Boolean, onMovie: (Movie) -> Unit, 
                     }
                 }
             }
-            if (featured.isEmpty() && state.home.shelves.none { it.movies.isNotEmpty() } && !state.busy) item { PageEmptyState("home", "这里还没有影片", "暂无推荐内容", Modifier.fillParentMaxHeight(if (wide) 1f else .8f)) { FocusButton("刷新", onClick = onRefresh) } }
+            if (state.loadingHome || state.homeError != null) item {
+                Box(Modifier.fillParentMaxWidth().fillParentMaxHeight(.68f), contentAlignment = Alignment.Center) {
+                    if (state.loadingHome) {
+                        var slow by remember { mutableStateOf(false) }
+                        LaunchedEffect(Unit) { kotlinx.coroutines.delay(2500); slow = true }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            ActivitySpinner()
+                            if (slow) {
+                                Text("首页加载较慢，可先浏览片库", color = StudioColors.Secondary, fontSize = 14.sp)
+                                FocusButton("重新加载", onClick = onRefresh)
+                            }
+                        }
+                    } else StatusPanel("首页暂时无法加载", state.homeError.orEmpty(), "重试", onRefresh)
+                }
+            }
+            else if (featured.isEmpty() && state.home.shelves.none { it.movies.isNotEmpty() } && !state.busy) item { PageEmptyState("home", "这里还没有影片", "暂无推荐内容", Modifier.fillParentMaxHeight(if (wide) 1f else .8f)) { FocusButton("刷新", onClick = onRefresh) } }
         }
     } }
     if (wide) body() else PullToRefreshBox(isRefreshing = state.busy, onRefresh = onRefresh) { body() }

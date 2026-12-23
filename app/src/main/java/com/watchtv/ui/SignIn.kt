@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import com.watchtv.AppViewModel
 import com.watchtv.data.ViewerApi
 
@@ -54,7 +55,7 @@ private fun LoginField(label: String, hint: String, value: String, secret: Boole
 }
 
 @Composable
-internal fun SignIn(model: AppViewModel, site: ViewerApi?, exit: Boolean, busy: Boolean, guestBusy: Boolean,
+internal fun SignIn(model: AppViewModel, site: ViewerApi?, exit: Boolean, resolving: Boolean, busy: Boolean, guestBusy: Boolean,
                     notice: String?, user: String, password: String, setUser: (String) -> Unit, setPassword: (String) -> Unit,
                     back: () -> Unit, switchSite: () -> Unit, retry: () -> Unit, submit: () -> Unit,
                     register: (() -> Unit)?, guest: (() -> Unit)?, paired: (ViewerApi) -> Unit) {
@@ -65,7 +66,30 @@ internal fun SignIn(model: AppViewModel, site: ViewerApi?, exit: Boolean, busy: 
     var scan by rememberSaveable { mutableStateOf(false) }
     val account = remember { FocusRequester() }
     val pass = remember { FocusRequester() }
-    val ready = site != null && !busy
+    val ready = site != null && !busy && !resolving
+    val effects = LocalInteractionEffects.current
+    val rise = remember { androidx.compose.animation.core.Animatable(if (resolving) 0f else 1f) }
+    val reveal = remember { androidx.compose.animation.core.Animatable(rise.value) }
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(resolving, effects) {
+        if (resolving) {
+            kotlinx.coroutines.delay(450)
+            slow = true
+        } else if (effects && rise.value < 1f) {
+            kotlinx.coroutines.coroutineScope {
+                launch { rise.animateTo(1f, androidx.compose.animation.core.tween(440,
+                    easing = androidx.compose.animation.core.CubicBezierEasing(.22f, .72f, .16f, 1f))) }
+                launch { reveal.animateTo(1f, androidx.compose.animation.core.tween(330, delayMillis = 100)) }
+            }
+        } else {
+            rise.snapTo(1f)
+            reveal.snapTo(1f)
+        }
+    }
+    val formMotion = Modifier.graphicsLayer {
+        alpha = reveal.value
+        translationY = 18.dp.toPx() * (1f - reveal.value)
+    }
     val canSubmit = ready && user.isNotBlank() && password.isNotBlank()
     val login = { keyboard?.hide(); if (canSubmit) submit() }
     LaunchedEffect(remote, wide, scan, ready) {
@@ -104,10 +128,14 @@ internal fun SignIn(model: AppViewModel, site: ViewerApi?, exit: Boolean, busy: 
             if (!exit) RoundControl("返回", "back", back)
             if (wide) BrandSignature(32.dp)
             Spacer(Modifier.weight(1f))
-            if (!bound) AccountAction("服务器地址", plain = true, enabled = !busy, click = switchSite)
+            if (!bound) AccountAction("服务器地址", plain = true, enabled = !busy && !resolving, click = switchSite)
         }
-        if (wide && bound) {
-            Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
+        if (wide && resolving) {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                if (slow) ActivitySpinner()
+            }
+        } else if (wide && bound) {
+            Box(formMotion.fillMaxWidth().weight(1f).padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
                 Row(Modifier.widthIn(max = 924.dp).fillMaxWidth().padding(bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { code() }
@@ -117,34 +145,43 @@ internal fun SignIn(model: AppViewModel, site: ViewerApi?, exit: Boolean, busy: 
                 }
             }
         } else {
-            Column(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 450.dp).fillMaxWidth()
-                .weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 26.dp, vertical = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                if (!wide) {
-                    BrandMark(78.dp)
-                    Text("登录" + com.watchtv.BuildConfig.NAME, color = Color.White, fontSize = 28.sp,
-                        fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 30.dp))
-                }
-                if (bound) {
-                    val round = RoundedCornerShape(12.dp)
-                    Row(Modifier.fillMaxWidth().clip(round).background(Color.White.copy(.08f)).padding(4.dp)) {
-                        listOf("账号登录", "扫码登录").forEachIndexed { index, label ->
-                            val active = scan == (index == 1)
-                            Box(Modifier.weight(1f).height(42.dp).clip(round)
-                                .background(if (active) Color(0xff393f4b) else Color.Transparent)
-                                .semantics { selected = active }.clickable(enabled = !busy, role = Role.Tab) {
-                                    keyboard?.hide()
-                                    scan = index == 1
-                                }, contentAlignment = Alignment.Center) {
-                                Text(label, color = if (active) Color.White else StudioColors.Secondary,
-                                    fontWeight = FontWeight.Medium, fontSize = 15.sp)
-                            }
-                        }
+            BoxWithConstraints(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 450.dp)
+                .fillMaxWidth().weight(1f)) {
+                val travel = (maxHeight / 2 - 63.dp).coerceAtLeast(0.dp)
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 26.dp, vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) form@{
+                    if (!wide) BrandMark(78.dp, Modifier.graphicsLayer {
+                        translationY = travel.toPx() * (1f - rise.value)
+                    })
+                    if (resolving) {
+                        if (slow) ActivitySpinner(Modifier.offset(y = travel + 20.dp).size(22.dp))
+                        return@form
                     }
-                    Spacer(Modifier.height(24.dp))
+                    Column(formMotion.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (!wide) Text("登录" + com.watchtv.BuildConfig.NAME, color = Color.White, fontSize = 28.sp,
+                            fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 30.dp))
+                        if (bound) {
+                            val round = RoundedCornerShape(12.dp)
+                            Row(Modifier.fillMaxWidth().clip(round).background(Color.White.copy(.08f)).padding(4.dp)) {
+                                listOf("账号登录", "扫码登录").forEachIndexed { index, label ->
+                                    val active = scan == (index == 1)
+                                    Box(Modifier.weight(1f).height(42.dp).clip(round)
+                                        .background(if (active) Color(0xff393f4b) else Color.Transparent)
+                                        .semantics { selected = active }.clickable(enabled = !busy, role = Role.Tab) {
+                                            keyboard?.hide()
+                                            scan = index == 1
+                                        }, contentAlignment = Alignment.Center) {
+                                        Text(label, color = if (active) Color.White else StudioColors.Secondary,
+                                            fontWeight = FontWeight.Medium, fontSize = 15.sp)
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(24.dp))
+                        }
+                        if (bound && scan) Box(Modifier.fillMaxWidth().height(310.dp), contentAlignment = Alignment.Center) { code() }
+                        else fields()
+                    }
                 }
-                if (bound && scan) Box(Modifier.fillMaxWidth().height(310.dp), contentAlignment = Alignment.Center) { code() }
-                else fields()
             }
         }
     }

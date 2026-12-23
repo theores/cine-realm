@@ -99,17 +99,19 @@ internal fun EmptyCollection(modifier: Modifier, browse: () -> Unit) {
 }
 
 @Composable
-internal fun ProfileRow(title: String, icon: String, divider: Boolean = true,
+internal fun ProfileRow(title: String, icon: String, tint: Color, divider: Boolean = true,
                         value: String = "", click: () -> Unit) {
     Row(Modifier.then(rememberPageFocus("row:$title")).fillMaxWidth().tvRowFocus()
-        .clickable(role = Role.Button, onClick = click).padding(horizontal = 4.dp)
-        .heightIn(min = if (LocalTvMode.current) 60.dp else 58.dp), verticalAlignment = Alignment.CenterVertically) {
-        NavIcon(icon, Color(0xffb8c7df), Modifier.size(23.dp))
+        .clickable(role = Role.Button, onClick = click).padding(horizontal = 15.dp)
+        .heightIn(min = if (LocalTvMode.current) 60.dp else 54.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(29.dp).background(tint, RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) {
+            NavIcon(icon, Color.White, Modifier.size(19.dp))
+        }
         Text(title, Modifier.weight(1f).padding(start = 13.dp), color = StudioColors.Primary, fontSize = 16.sp)
         if (value.isNotEmpty()) Text(value, Modifier.padding(end = 6.dp), color = StudioColors.Secondary, fontSize = 14.sp)
         NavIcon("chevron", StudioColors.Tertiary, Modifier.size(16.dp))
     }
-    if (divider) Box(Modifier.padding(start = 40.dp).fillMaxWidth().height(.5.dp).background(StudioColors.Hairline))
+    if (divider) Box(Modifier.padding(start = 57.dp).fillMaxWidth().height(.5.dp).background(StudioColors.Hairline))
 }
 
 @Composable

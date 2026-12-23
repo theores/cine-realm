@@ -291,7 +291,15 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
     LazyColumn(Modifier.fillMaxSize().pageScroll().background(Brush.verticalGradient(
         listOf(Color(0xff1c2941), Color.Transparent), endY = with(androidx.compose.ui.platform.LocalDensity.current) { 240.dp.toPx() })),
         state = profileList, contentPadding = PaddingValues(top = 16.dp, bottom = 96.dp)) {
-        if (state.viewer == null && state.configured) item {
+        if (state.restoringViewer) item {
+            Row(Modifier.fillMaxWidth().padding(horizontal = horizontal, vertical = 18.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (state.syncMessage == null) ActivitySpinner(Modifier.size(22.dp))
+                Text(state.syncMessage ?: "正在同步账号", Modifier.weight(1f), color = StudioColors.Secondary)
+                if (state.syncMessage != null) AccountAction("重试", plain = true, click = retry)
+            }
+        }
+        if (state.viewer == null && state.configured && !state.restoringViewer) item {
             GuestIdentity(Modifier.padding(horizontal = horizontal).padding(bottom = 18.dp), login)
         }
         if (state.viewer != null) item {
@@ -328,15 +336,15 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
         item {
             val security: @Composable () -> Unit = {
                 StudioSection("账号与安全")
-                Column(Modifier.fillMaxWidth()) {
-                    ProfileRow("修改密码", "lock") { onAccount(com.watchtv.Screen.PASSWORD) }
-                    ProfileRow("登录设备", "devices", false) { onAccount(com.watchtv.Screen.DEVICES) }
+                StudioGroup(Modifier.fillMaxWidth()) {
+                    ProfileRow("修改密码", "lock", Color(0xff3478f6)) { onAccount(com.watchtv.Screen.PASSWORD) }
+                    ProfileRow("登录设备", "devices", Color(0xff5856d6), false) { onAccount(com.watchtv.Screen.DEVICES) }
                 }
             }
             val app: @Composable () -> Unit = {
-                StudioSection("设置与帮助")
-                Column(Modifier.fillMaxWidth()) {
-                    ProfileRow("应用设置", "settings", click = onSettings)
+                StudioSection("应用")
+                StudioGroup(Modifier.fillMaxWidth()) {
+                    ProfileRow("应用设置", "settings", Color(0xff707682), click = onSettings)
                     val update = updater?.state?.collectAsState()?.value
                     val updateLabel = when (update?.step) {
                         com.watchtv.data.Step.Checking -> "检查中…"
@@ -345,8 +353,8 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
                         com.watchtv.data.Step.Failed -> "重试"
                         else -> ""
                     }
-                    ProfileRow("检查更新", "refresh", value = updateLabel) { updater?.checkForUpdates(true) }
-                    ProfileRow("关于应用", "info", false, "v${com.watchtv.BuildConfig.VERSION_NAME}") { feedback = true }
+                    ProfileRow("检查更新", "refresh", StudioColors.Blue, value = updateLabel) { updater?.checkForUpdates(true) }
+                    ProfileRow("关于应用", "info", Color(0xff248b80), false, "v${com.watchtv.BuildConfig.VERSION_NAME}") { feedback = true }
                 }
             }
             val inset = Modifier.fillMaxWidth().padding(horizontal = horizontal).padding(top = 24.dp)
