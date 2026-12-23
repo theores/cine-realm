@@ -49,7 +49,8 @@ private data class PageTarget(val key: String, val screen: Screen, val backId: I
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 fun WatchApp(state: AppState, model: AppViewModel, isTv: Boolean) {
     // Keep first paint independent of the playback, casting and navigation trees.
-    if (state.screen == Screen.STARTUP && state.error == null && model.accountPanel.value == null) {
+    val accountPanel by model.accountPanel.collectAsStateWithLifecycle()
+    if (state.screen == Screen.STARTUP && state.error == null && accountPanel == null) {
         StartupScreen(state.startupStage, null, model::retry, { model.navigate(Screen.SETUP) })
         return
     }
