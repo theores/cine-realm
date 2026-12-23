@@ -156,8 +156,8 @@ internal fun PairLogin(model: AppViewModel, config: ServerConfig, signedIn: (Vie
                 .background(Color.White, RoundedCornerShape(12.dp)).padding(5.dp)) {
                 Image(bitmap, "扫码登录", Modifier.fillMaxSize(), filterQuality = FilterQuality.None)
             }
-            Text("用另一台设备扫码确认", color = Color.White, fontSize = 15.sp)
-            Text("手机相机或映界扫一扫  ·  2 分钟内有效", color = StudioColors.Secondary, fontSize = 12.sp)
+            Text("用映界扫一扫，或用手机相机扫码", color = Color.White, fontSize = 14.sp)
+            Text("在手机上确认登录  ·  2 分钟内有效", color = StudioColors.Secondary, fontSize = 12.sp)
         } else if (error.isNotEmpty()) {
             Text(error, color = StudioColors.Secondary)
             AccountAction("刷新二维码") { refresh++ }

@@ -3,7 +3,6 @@ package com.watchtv
 import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.os.Bundle
-import android.view.ViewTreeObserver
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -20,7 +19,6 @@ import androidx.lifecycle.ViewModelProvider
 import com.watchtv.ui.WatchApp
 import com.watchtv.ui.WatchTheme
 
-internal fun keepStartupVisible(state: AppState): Boolean = state.screen == Screen.STARTUP && state.error == null
 
 internal fun usesTelevisionControls(configuration: Configuration, hasTelevisionFeature: Boolean): Boolean {
     val televisionMode = configuration.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
@@ -94,18 +92,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
             WatchTheme { WatchApp(state, model, isTv) }
-        }
-        if (savedInstanceState == null) {
-            val content = findViewById<android.view.View>(android.R.id.content)
-            val observer = content.viewTreeObserver
-            observer.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
-                override fun onPreDraw(): Boolean {
-                    val state = model.state.value
-                    if (keepStartupVisible(state)) return false
-                    if (observer.isAlive) observer.removeOnPreDrawListener(this) else content.viewTreeObserver.removeOnPreDrawListener(this)
-                    return true
-                }
-            })
         }
     }
 }

@@ -627,9 +627,9 @@ private fun PortraitPlaybackPanel(onDismiss: () -> Unit, modifier: Modifier = Mo
 }
 
 @Composable
-internal fun PlaybackDrawerDialog(onDismiss: () -> Unit, modifier: Modifier = Modifier,
+internal fun PlaybackDrawerDialog(onDismiss: () -> Unit, modifier: Modifier = Modifier, sidePanel: Boolean = false,
     content: @Composable ColumnScope.(() -> Unit) -> Unit) {
-    if (!LocalWideMode.current) {
+    if (!LocalWideMode.current && !sidePanel) {
         var closing by remember { mutableStateOf(false) }
         PortraitPlaybackPanel(onDismiss, modifier, !closing) { content { closing = true } }
         return

@@ -86,14 +86,18 @@ fun StudioSettingsContent(state: AppState,
             }
             ApplicationSettingRow("清理缓存", state.cacheSizeBytes?.let { String.format(java.util.Locale.ROOT, "%.2f MB", it / 1_048_576.0) } ?: "…", divider = false, onClick = { clearCache = true })
         } }
-        item { StudioSection("点播与列表"); StudioGroup(Modifier.fillMaxWidth()) {
+        item { StudioSection("点播播放"); StudioGroup(Modifier.fillMaxWidth()) {
             PreferenceSwitch("详情页自动播放", "关闭时先显示封面，不加载视频流", state.detailAutoPlay, onAutoPlay)
-            PreferenceSwitch("点播自动切换线路", "当前线路播放失败时尝试其他线路", state.vodAutoSwitch, onVodAutoSwitch)
             PreferenceSwitch("自动连播", "当前剧集结束后播放下一集", state.autoNext, onAutoNext)
-            ApplicationSettingRow("默认播放速度", "${preferences.speed}×") { playerOptions = "默认播放速度" }
+            ApplicationSettingRow("默认播放速度", "${preferences.speed}×", divider = false) { playerOptions = "默认播放速度" }
+        } }
+        item { StudioSection("进度控制"); StudioGroup(Modifier.fillMaxWidth()) {
             ApplicationSettingRow("进度移动时距", "${preferences.seekSeconds} 秒") { playerOptions = "进度移动时距" }
             PreferenceSwitch("进度画面预览", "调整进度时显示对应画面；取帧较慢或不可用时，仅显示时间。", preferences.seekPreviewEnabled,
                 { enabled -> updatePreferences { it.copy(seekPreviewEnabled = enabled) } })
+        } }
+        item { StudioSection("点播线路"); StudioGroup(Modifier.fillMaxWidth()) {
+            PreferenceSwitch("点播自动切换线路", "当前线路播放失败时尝试其他线路", state.vodAutoSwitch, onVodAutoSwitch)
             PreferenceSwitch("线路并发测速", "按响应速度排序，仅作参考，不切换正在播放的线路", state.autoPreferLine, onAutoPreferLine)
         } }
         item { StudioSection("画面与弹幕"); StudioGroup(Modifier.fillMaxWidth()) {
@@ -101,7 +105,7 @@ fun StudioSettingsContent(state: AppState,
             ApplicationSettingRow("全屏时间提示", state.playerClockMode.label, onClick = { playerOptions = "全屏时间提示" })
             ApplicationSettingRow("弹幕设置", if (preferences.danmaku.enabled) "开启" else "关闭", divider = false) { playerOptions = "弹幕设置" }
         } }
-        item { StudioSection("解码"); StudioGroup(Modifier.fillMaxWidth()) {
+        item { StudioSection("音视频解码"); StudioGroup(Modifier.fillMaxWidth()) {
             ApplicationSettingRow("视频解码方式", preferences.videoDecoder.label) { playerOptions = "视频解码方式" }
             ApplicationSettingRow("音频解码方式", state.audioDecoderMode.label, divider = false, onClick = { playerOptions = "音频解码方式" })
         } }

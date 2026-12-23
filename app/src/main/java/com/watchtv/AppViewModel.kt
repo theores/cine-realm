@@ -407,10 +407,9 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                 if (origin != null) {
                     val site = viewerClient(ServerConfig(origin))
                     try {
-                        if (!site.privateSite()) {
-                            connectViewer(site, false)
-                            return@work
-                        }
+                        // checkSite validates public access and maintenance in one request.
+                        connectViewer(site, false)
+                        return@work
                     } catch (e: CancellationException) { throw e }
                     catch (_: Exception) { /* The bound login form provides retry. */ }
                     showAccount(origin)
@@ -421,28 +420,41 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                     val saved = withContext(Dispatchers.IO) { credentials.load(config.origin) }
                     if (saved == null) { signOut(true); return@work }
                     val site = viewerClient(config, saved)
-                    try {
-                        if (site.info().id != config.viewerId) { signOut(true); return@work }
-                    } catch (e: ViewerError) {
-                        if (e.status != 401) throw e
-                        signOut(true); return@work
-                    }
                     val restored = EcoHubApi(config, store.deviceId, site.client)
-                    activate(restored, site)
-                    prepareStartup(restored, checkConnection = true, account = site)
+                    coroutineScope {
+                        val preflight = async {
+                            try { restored.checkSite(); null }
+                            catch (e: CancellationException) { throw e }
+                            catch (e: Exception) { e }
+                        }
+                        val valid = try { site.info().id == config.viewerId }
+                        catch (e: ViewerError) { if (e.status == 401) false else throw e }
+                        if (!valid) {
+                            preflight.cancel()
+                            signOut(true)
+                            return@coroutineScope
+                        }
+                        activate(restored, site)
+                        val failure = preflight.await()
+                        if (failure != null && failure !is java.io.IOException) throw failure
+                        if (failure is ApiException || failure is SiteUnavailableException) throw failure
+                        prepareStartup(restored, checkConnection = failure != null, account = site)
+                    }
                     return@work
                 }
                 val current = EcoHubApi(config, withContext(Dispatchers.IO) { store.deviceId })
                 activate(current, null)
                 if (config.viewerId == -1L) {
                     val publicSite = viewerClient(config)
-                    if (publicSite.privateSite()) {
+                    try { current.checkSite() }
+                    catch (e: ApiException) {
+                        if (e.status != 401) throw e
                         signOut(true)
                         return@work
                     }
                     siteFeed.value = publicSite
                 }
-                prepareStartup(current, checkConnection = true)
+                prepareStartup(current, checkConnection = config.viewerId != -1L)
             }
         }
     }

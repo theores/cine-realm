@@ -172,7 +172,9 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
                 val snapshot = if (active) state else snapshots[page.key] ?: state
                 Box(Modifier.fillMaxSize()
                     .then(if (snapshot.screen in listOf(Screen.PLAYER, Screen.LIVE_PLAYER)) Modifier.background(Color.Black) else Modifier.brandBackdrop(wide, false))
-                    .pageInsets(WindowLayout.immersive(wide, snapshot.screen, false) || snapshot.screen == Screen.STARTUP)
+                    .then(if (!wide && snapshot.screen == Screen.HOME)
+                        Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                    else Modifier.pageInsets(WindowLayout.immersive(wide, snapshot.screen, false) || snapshot.screen == Screen.STARTUP))
                     .then(if (!wide && snapshot.screen == Screen.SEARCH) Modifier.imePadding() else Modifier)
                     .testTag("page-${page.key}")) {
                     PageScaffold(snapshot, model, first, wide, holder, if (active) session else null,

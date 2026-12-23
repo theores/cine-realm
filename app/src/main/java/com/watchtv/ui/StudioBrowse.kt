@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -211,7 +212,7 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
     val wide = LocalWideMode.current
     val unit = if (wide) LocalStudioScale.current else 1f
     val focusGutter = posterFocusGutter()
-    LazyVerticalGrid(if (wide) GridCells.Fixed(5) else GridCells.Fixed(3), Modifier.fillMaxSize().testTag("library-grid"), state = grid,
+    LazyVerticalGrid(if (wide) GridCells.Fixed(5) else GridCells.Fixed(3), Modifier.fillMaxSize().pageScroll().testTag("library-grid"), state = grid,
         contentPadding = PaddingValues(start = if (wide) focusGutter else 16.dp, end = if (wide) focusGutter else 16.dp,
             top = if (wide) focusGutter else 10.dp, bottom = if (wide) focusGutter else 90.dp),
         horizontalArrangement = Arrangement.spacedBy(if (wide) (36 * unit).dp else 10.dp), verticalArrangement = Arrangement.spacedBy(maxOf(10.dp, focusGutter))) {
@@ -288,21 +289,34 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
     val horizontal = if (wide) posterFocusGutter() else 16.dp
     val profileList = rememberLazyListState()
     PageReselectEffect { animated -> if (animated) profileList.animateScrollToItem(0) else profileList.scrollToItem(0) }
-    LazyColumn(Modifier.fillMaxSize(), state = profileList, contentPadding = PaddingValues(top = 10.dp, bottom = 90.dp)) {
+    LazyColumn(Modifier.fillMaxSize().pageScroll(), state = profileList, contentPadding = PaddingValues(top = 10.dp, bottom = 90.dp)) {
         if (state.viewer == null && state.configured) item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = horizontal, vertical = 18.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                BrandMark(54.dp)
-                Column(Modifier.weight(1f)) {
-                    Text("访客", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    Text("登录后可跨设备续播", color = Muted, fontSize = 13.sp)
+            val covers = state.home.banners.ifEmpty { state.home.shelves.firstOrNull()?.movies.orEmpty() }
+            Box(Modifier.fillMaxWidth().padding(horizontal = horizontal).padding(bottom = 20.dp)
+                .clip(RoundedCornerShape(24.dp)).background(Brush.horizontalGradient(listOf(Color(0xff19232e), Color(0xff214b51))))) {
+                Box(Modifier.align(Alignment.CenterEnd).fillMaxWidth(.38f).height(160.dp), contentAlignment = Alignment.Center) {
+                    repeat(3) { i ->
+                        Box(Modifier.offset(x = (38 - i * 21).dp, y = (24 - i * 5).dp).rotate(20f - i * 14f)
+                            .size(84.dp, 122.dp).clip(RoundedCornerShape(11.dp))
+                            .background(listOf(Color(0xff50888d), Color(0xff88beb5), Mint)[i]), contentAlignment = Alignment.Center) {
+                            covers.getOrNull(i)?.let { StudioPoster(it, Modifier.fillMaxSize()) }
+                                ?: BrandMark(42.dp)
+                        }
+                    }
                 }
-                AccountAction("登录", click = login)
+                Column(Modifier.fillMaxWidth(.63f).padding(start = 20.dp, top = 21.dp, bottom = 21.dp)) {
+                    Text("随处接着看", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("同步收藏和观看进度", Modifier.padding(top = 5.dp, bottom = 16.dp), color = Color(0xffbbd3d6), fontSize = 13.sp)
+                    AccountAction("登录", click = login)
+                }
             }
         }
         if (state.viewer != null) item {
             Column(Modifier.padding(horizontal = horizontal).padding(bottom = 16.dp)) {
-                IdentityCard(state, { onAccount(com.watchtv.Screen.PROFILE) }, onScan)
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                    .background(Brush.horizontalGradient(listOf(Color(0xff214449), Color(0xff19232e)))).padding(12.dp)) {
+                    IdentityCard(state, { onAccount(com.watchtv.Screen.PROFILE) }, onScan)
+                }
                 state.syncMessage?.let { warning ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(warning, Modifier.weight(1f), color = StudioColors.Orange, fontSize = 14.sp)
@@ -315,14 +329,11 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
             StudioSection(if (state.viewer == null) "我的收藏 (${state.favorites.size}部)" else "我的收藏")
         } }
         if (state.favorites.isEmpty()) item {
-            StudioGroup(Modifier.fillMaxWidth().padding(horizontal = horizontal)) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    NavIcon("favorite", Mint, Modifier.size(23.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("暂无收藏", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        Text("在影片详情页收藏喜欢的影片", color = Muted, fontSize = 12.sp)
-                    }
-                }
+            Row(Modifier.fillMaxWidth().padding(horizontal = horizontal, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                NavIcon("favorite", Mint, Modifier.size(23.dp))
+                Text("收藏的影片会出现在这里", Modifier.weight(1f), color = Muted, fontSize = 13.sp)
+                AccountAction("去片库", plain = true) { onAccount(com.watchtv.Screen.LIBRARY) }
             }
         }
         else item {
@@ -356,9 +367,8 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
                         com.watchtv.data.Step.Checking -> "检查中…"
                         com.watchtv.data.Step.Downloading -> "${update.progress}%"
                         com.watchtv.data.Step.Available -> "新版 ${update.release?.version}"
-                        com.watchtv.data.Step.Current -> "已是最新版"
                         com.watchtv.data.Step.Failed -> "重试"
-                        else -> "当前 v${com.watchtv.BuildConfig.VERSION_NAME}"
+                        else -> ""
                     }
                     ProfileRow("检查更新", "refresh", StudioColors.Blue, value = updateLabel) { updater?.checkForUpdates(true) }
                     ProfileRow("关于应用", "info", Color(0xff248b80), false, "v${com.watchtv.BuildConfig.VERSION_NAME}") { feedback = true }

@@ -139,7 +139,7 @@ internal fun LiveGuideDialog(name: String, logos: List<String>, schedule: Channe
             positioned = true
         }
     }
-    PlaybackDrawerDialog(onDismiss) { close ->
+    PlaybackDrawerDialog(onDismiss, sidePanel = true) { close ->
         Column(Modifier.fillMaxSize().testTag("live-programme-dialog")) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ChannelLogo(logos, name, Modifier.size(36.dp))

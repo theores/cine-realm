@@ -221,12 +221,9 @@ class RevisionInteractionTest {
         compose.onNodeWithText("首页").performClick()
         compose.runOnIdle { assertEquals(Screen.HOME, model.state.value.screen); owner.clear() }
     }
-    @Test fun startupStaysOnBrandUntilReadyAndStillExposesErrors() {
-        assertTrue(com.watchtv.keepStartupVisible(AppState()))
-        assertFalse(com.watchtv.keepStartupVisible(AppState(screen = Screen.HOME)))
-        assertFalse(com.watchtv.keepStartupVisible(AppState(error = "网络失败")))
+    @Test fun startupDrawsSkeletonWhileConnecting() {
         compose.setContent { WatchTheme { StartupScreen(StartupStage.CATALOG, null, {}, {}) } }
-        compose.onNodeWithTag("startup-brand").assertExists()
+        compose.onNodeWithTag("startup-skeleton").assertIsDisplayed()
         compose.onNodeWithText("正在准备首页与分类…").assertDoesNotExist()
     }
     @Test fun wideHeroKeepsActionsFixedWhenSynopsisAndCreditsChange() {

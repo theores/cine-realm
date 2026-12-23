@@ -76,10 +76,15 @@ private fun TabLabel(icon: String, label: String, active: Boolean, scale: Float 
         color = tint, maxLines = 1, fontSize = (11 * scale).sp, lineHeight = (16 * scale).sp, fontWeight = FontWeight.SemiBold)
 }
 
+private val LocalPageScroll = staticCompositionLocalOf<NestedScrollConnection?> { null }
+
+@Composable
+internal fun Modifier.pageScroll(): Modifier = LocalPageScroll.current?.let { nestedScroll(it) } ?: this
+
 @Composable
 fun MobileShell(screen: Screen, onNavigate: (Screen) -> Unit, onSearch: () -> Unit, content: @Composable () -> Unit) {
     val threshold = with(LocalDensity.current) { 14.dp.toPx() }
-    var compact by remember(screen) { mutableStateOf(false) }
+    var compact by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val scroll = remember(screen, threshold) {
         object : NestedScrollConnection {
             var travel = 0f
@@ -97,14 +102,14 @@ fun MobileShell(screen: Screen, onNavigate: (Screen) -> Unit, onSearch: () -> Un
         if (LocalInteractionEffects.current) androidx.compose.animation.core.spring(dampingRatio = .81f, stiffness = 430f)
         else androidx.compose.animation.core.snap(), label = "compactBar")
     val collapse = progress.coerceIn(0f, 1f)
-    Box(Modifier.fillMaxSize().nestedScroll(scroll)) {
+    Box(Modifier.fillMaxSize()) {
         val blur = android.os.Build.VERSION.SDK_INT >= 31 && androidx.compose.ui.platform.LocalView.current.isHardwareAccelerated
         val scene = if (blur) rememberGraphicsLayer() else null
         Box(Modifier.fillMaxSize().then(if (scene == null) Modifier else Modifier.drawWithContent {
             val page = this
             scene.record { page.drawContent() }
             drawLayer(scene)
-        })) { content() }
+        })) { CompositionLocalProvider(LocalPageScroll provides scroll) { content() } }
         val shape = RoundedCornerShape(33.dp)
         val tint = remember(blur) { Brush.verticalGradient(if (blur)
             listOf(Color(0x84333b4c), Color(0xad111520)) else listOf(Color(0xcf292f3e), Color(0xdf131824))) }

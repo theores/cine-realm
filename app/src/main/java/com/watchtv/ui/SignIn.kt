@@ -99,13 +99,12 @@ internal fun SignIn(model: AppViewModel, site: ViewerApi?, exit: Boolean, busy: 
         }
     }
     Column(Modifier.fillMaxSize().background(Color(0xff0c1017)).windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        if (!exit || wide) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            if (exit) AccountAction("退出应用", plain = true, click = back)
-            else RoundControl("返回", "back", back)
+            if (!exit) RoundControl("返回", "back", back)
+            if (wide) BrandSignature(32.dp)
             Spacer(Modifier.weight(1f))
             if (!bound) AccountAction("服务器地址", plain = true, enabled = !busy, click = switchSite)
-            else if (wide) BrandSignature(30.dp)
         }
         if (wide && bound) {
             Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {

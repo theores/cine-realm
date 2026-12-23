@@ -96,7 +96,7 @@ fun StudioHomeContent(state: AppState, wide: Boolean, onMovie: (Movie) -> Unit, 
     PageReselectEffect { animated -> if (animated) list.animateScrollToItem(0) else list.scrollToItem(0) }
     val scope = rememberCoroutineScope()
     val navigation = state.home.shelves
-    val sectionOffset = (if (wide) 0 else 1) + (if (featured.isNotEmpty()) 1 else 0) + (if (!wide && navigation.isNotEmpty()) 1 else 0)
+    val sectionOffset = (if (!wide && featured.isEmpty()) 1 else 0) + (if (featured.isNotEmpty()) 1 else 0) + (if (!wide && navigation.isNotEmpty()) 1 else 0)
     val selectedAnchor by remember(list, navigation, sectionOffset) { derivedStateOf {
         (list.firstVisibleItemIndex - sectionOffset).coerceIn(0, navigation.lastIndex.coerceAtLeast(0))
     } }
@@ -105,14 +105,17 @@ fun StudioHomeContent(state: AppState, wide: Boolean, onMovie: (Movie) -> Unit, 
         val viewportHeight = maxHeight
         val unit = LocalStudioScale.current
         // 手机下拉由刷新容器处理，不能再叠加列表边界拉伸及其松手回弹。
-        LazyColumn(Modifier.fillMaxSize().testTag("home-feed"), state = list, overscrollEffect = edgeEffect,
+        LazyColumn(Modifier.fillMaxSize().pageScroll().testTag("home-feed"), state = list, overscrollEffect = edgeEffect,
             contentPadding = PaddingValues(bottom = if (wide) 0.dp else 90.dp)) {
-            if (!wide) item("brand", contentType = "brand") { StudioHomeHeader(onSearch, onHistory) }
+            if (!wide && featured.isEmpty()) item("brand", contentType = "brand") { StudioHomeHeader(onSearch, onHistory) }
             if (featured.isNotEmpty()) item("hero", contentType = "hero") {
                 if (wide) StudioTvHero(savedIds, featured, active, viewportHeight, onMovie, onPlay, onFavorite,
                     onTop = { scope.launch { list.scrollToItem(0) } },
                     onFocused = { lastFocusedCard = null })
-                else MobileFeaturedPager(featured, active, savedIds, onMovie, onPlay, onFavorite)
+                else Box(Modifier.fillMaxWidth()) {
+                    MobileFeaturedPager(featured, active, savedIds, onMovie, onPlay, onFavorite)
+                    StudioHomeHeader(onSearch, onHistory)
+                }
             }
             if (!wide && navigation.isNotEmpty()) item("anchors", contentType = "anchors") {
                 LazyRow(Modifier.padding(bottom = 18.dp).testTag("home-category-navigation"), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -198,12 +201,24 @@ fun StudioHomeHeader(onSearch: () -> Unit) = StudioHomeHeader(onSearch, {})
 
 @Composable
 fun StudioHomeHeader(onSearch: () -> Unit, onHistory: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(64.dp).testTag("home-header").padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        BrandSignature(36.dp)
+    Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+        .height(64.dp).testTag("home-header").padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        BrandSignature(31.dp)
         Spacer(Modifier.weight(1f))
-        RoundControl("观看历史", "history", onHistory)
-        RoundControl("搜索", "search", onSearch)
+        val shape = RoundedCornerShape(50)
+        Row(Modifier.clip(shape).background(Color.Black.copy(.38f)).border(.7.dp, Color.White.copy(.24f), shape),
+            verticalAlignment = Alignment.CenterVertically) {
+            @Composable fun action(label: String, icon: String, click: () -> Unit) {
+                Box(Modifier.size(48.dp, 44.dp).tvRowFocus().semantics { contentDescription = label }
+                    .clickable(role = Role.Button, onClick = click), contentAlignment = Alignment.Center) {
+                    NavIcon(icon, Color.White, Modifier.size(21.dp))
+                }
+            }
+            action("观看历史", "history", onHistory)
+            Box(Modifier.size(1.dp, 17.dp).background(Color.White.copy(.28f)))
+            action("搜索", "search", onSearch)
+        }
     }
 }
 
@@ -239,25 +254,27 @@ private fun MobileFeaturedPager(movies: List<Movie>, active: Boolean, favorites:
             { pressed || dragged || pager.isScrollInProgress }, 4_000) { page ->
             scope.launch { pager.animateScrollToPage(page + 1, animationSpec = tween(420)) }
         }
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 18.dp).heightIn(max = 320.dp).aspectRatio(1.56f)) {
-            val cardWidth = (maxWidth * .80f).coerceAtLeast(minOf(maxWidth, 272.dp))
-            HorizontalPager(pager, Modifier.fillMaxSize().testTag("home-carousel"), pageSize = PageSize.Fixed(cardWidth),
-                contentPadding = PaddingValues(horizontal = (maxWidth - cardWidth) / 2),
-                pageSpacing = 10.dp, beyondViewportPageCount = 1, key = { it }) { page ->
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+            val cardWidth = maxWidth
+            val top = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+            val heroHeight = (maxWidth * .98f).coerceIn(320.dp, 490.dp) + top
+            HorizontalPager(pager, Modifier.fillMaxWidth().height(heroHeight).testTag("home-carousel"),
+                beyondViewportPageCount = 1, key = { it }) { page ->
                 val movie = movies[page.mod(movies.size)]
                 val center = page == selected
                 val distance = kotlin.math.abs(page - selected - offset).coerceIn(0f, 1f)
-                Box(Modifier.width(cardWidth).fillMaxHeight().graphicsLayer {
-                    scaleY = 1f - distance * .13f
-                    scaleX = 1f - distance * .025f
-                    alpha = 1f - distance * .32f
-                }.clip(RoundedCornerShape(25.dp)).background(posterGradient(movie))
+                Box(Modifier.width(cardWidth).fillMaxHeight().clipToBounds().background(posterGradient(movie))
                     .testTag("hero-card:${page - initial}").clickable(interactionSource = interactions, indication = null, role = Role.Button) {
                         if (center) { if (!moving) onMovie(movie) }
                         else scope.launch { pager.animateScrollToPage(page, animationSpec = tween(420)) }
                     }) {
             if (movie.backdrop.ifBlank { movie.picture }.isNotBlank()) {
-                StudioPoster(movie, Modifier.fillMaxSize(), backdrop = true, size = PosterSize.BACKDROP, onResult = { loaded[movie.id] = true })
+                StudioPoster(movie, Modifier.fillMaxSize().graphicsLayer {
+                    val shift = (pager.currentPage - page) + pager.currentPageOffsetFraction
+                    translationX = shift * size.width * .18f
+                    scaleX = 1f + .10f * distance
+                    scaleY = scaleX
+                }, backdrop = true, size = PosterSize.BACKDROP, onResult = { loaded[movie.id] = true })
             } else {
                 Box(Modifier.fillMaxSize().background(posterGradient(movie)))
                 LaunchedEffect(movie.id) { loaded[movie.id] = true }
@@ -266,24 +283,27 @@ private fun MobileFeaturedPager(movies: List<Movie>, active: Boolean, favorites:
                 Box(Modifier.align(Alignment.BottomStart).offset(x = 10.dp, y = (-10).dp).size(160.dp)
                     .background(Brush.radialGradient(listOf(Color(0x59AF52DE), Color.Transparent))))
             }
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .4f to Color.Black.copy(alpha = .25f), .85f to Color.Black.copy(alpha = .92f), 1f to Color.Black.copy(alpha = .92f))))
-            val tag = movie.cardBadge.ifBlank { movie.subTitle.takeIf { it.contains("独播") || it.contains("首播") }.orEmpty() }
-            if (tag.isNotBlank()) StudioBadge(tag, Modifier.align(Alignment.TopStart).padding(12.dp), orange = true)
-            if (movies.size > 1) Row(Modifier.align(Alignment.TopEnd).padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                repeat(minOf(movies.size, 8)) { index ->
-                    val current = index == page.mod(movies.size).mod(8)
-                    Box(Modifier.size(if (current) 16.dp else 5.dp, 5.dp).clip(RoundedCornerShape(4.dp))
-                        .background(Color.White.copy(if (current) .95f else .45f)))
-                }
-            }
-            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp)) {
-                Text(movie.name, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                0f to Color.Black.copy(.66f), .32f to Color.Transparent, .48f to Color.Black.copy(.07f),
+                .82f to Color.Black.copy(.8f), 1f to StudioColors.Television)))
+            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 20.dp, vertical = 20.dp)) {
+                val tag = movie.cardBadge.ifBlank { movie.subTitle.takeIf { it.contains("独播") || it.contains("首播") }.orEmpty() }
+                if (tag.isNotBlank()) StudioBadge(tag, Modifier.padding(bottom = 8.dp), orange = true)
+                Text(movie.name, fontSize = 30.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(listOf(movie.category, movie.score.takeIf { it.isNotBlank() }?.let { "评分 $it" }.orEmpty(), movie.year).filter(String::isNotBlank).joinToString(" · "),
-                    Modifier.padding(top = 3.dp, bottom = 8.dp), color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Row(Modifier.height(34.dp).graphicsLayer { alpha = (1f - distance).coerceIn(0f, 1f) }
+                    Modifier.padding(top = 5.dp, bottom = 15.dp), color = Color.White.copy(.8f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(Modifier.height(42.dp).graphicsLayer { alpha = (1f - distance).coerceIn(0f, 1f) }
                     .then(if (!center) Modifier.clearAndSetSemantics { } else Modifier), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     HeroActions(movie, movie.id in favorites, onPlay, onFavorite, canAct = { center && !moving })
+                    Spacer(Modifier.weight(1f))
+                    if (movies.size > 1) Row(Modifier.align(Alignment.CenterVertically),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        repeat(minOf(movies.size, 6)) { i ->
+                            val current = i == page.mod(movies.size).mod(6)
+                            Box(Modifier.size(if (current) 15.dp else 4.dp, 4.dp)
+                                .background(Color.White.copy(if (current) .96f else .44f), RoundedCornerShape(4.dp)))
+                        }
+                    }
                 }
             }
         }

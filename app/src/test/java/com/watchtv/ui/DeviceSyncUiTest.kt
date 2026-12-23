@@ -316,7 +316,6 @@ class DeviceSyncUiTest {
                 assertEquals(com.watchtv.Screen.STARTUP, model.state.value.screen)
                 assertEquals(failure, model.state.value.error)
                 assertFalse(model.state.value.busy)
-                assertFalse(com.watchtv.keepStartupVisible(model.state.value))
             }
         }
     }
@@ -377,7 +376,7 @@ class DeviceSyncUiTest {
                 model.navigate(com.watchtv.Screen.SETUP)
                 model.back()
                 assertNotNull(model.state.value.error)
-                assertFalse(com.watchtv.keepStartupVisible(model.state.value))
+                assertEquals(com.watchtv.Screen.STARTUP, model.state.value.screen)
             }
         }
     }

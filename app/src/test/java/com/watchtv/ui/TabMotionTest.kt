@@ -21,11 +21,36 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TabMotionTest {
     @get:Rule val compose = createComposeRule()
+    @Test fun localListsAndTabSwitchesPreserveBarSize() {
+        val screen = androidx.compose.runtime.mutableStateOf(Screen.HOME)
+        compose.setContent {
+            WatchTheme {
+                MobileShell(screen.value, { screen.value = it }, {}) {
+                    val feed = if (screen.value == Screen.HOME) Modifier.pageScroll() else Modifier
+                    LazyColumn(feed.fillMaxSize().testTag("feed")) {
+                        items(100) { Text("item $it", Modifier.height(64.dp)) }
+                    }
+                }
+            }
+        }
+        val bar = compose.onNodeWithTag("primary-navigation")
+        compose.onNodeWithTag("feed").performTouchInput { swipeUp() }
+        compose.onNodeWithContentDescription("直播").performClick()
+        compose.waitForIdle()
+        bar.assertHeightIsEqualTo(52.dp)
+        compose.onNodeWithTag("feed").performTouchInput { swipeDown() }
+        compose.waitForIdle()
+        bar.assertHeightIsEqualTo(52.dp)
+        compose.onNodeWithContentDescription("首页").performClick()
+        compose.waitForIdle()
+        bar.assertHeightIsEqualTo(52.dp)
+    }
+
     @Test fun browsingCollapsesTheBarAndReverseRestoresIt() {
         compose.setContent {
             WatchTheme {
                 MobileShell(Screen.HOME, {}, {}) {
-                    LazyColumn(Modifier.fillMaxSize().testTag("feed")) {
+                    LazyColumn(Modifier.fillMaxSize().pageScroll().testTag("feed")) {
                         items(100) { Text("item $it", Modifier.height(64.dp)) }
                     }
                 }
