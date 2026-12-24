@@ -43,7 +43,6 @@ internal fun AccessSurface(
         Row(Modifier.zIndex(1f).fillMaxWidth(if (split) .44f else 1f).padding(horizontal = 18.dp, vertical = 4.dp).heightIn(min = 44.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (back != null) RoundControl("返回", "back", back)
-            if (wide && side != null) BrandSignature(30.dp)
             Spacer(Modifier.weight(1f))
             if (switchSite != null) AccountAction("服务器地址", plain = true, enabled = !busy && !resolving, click = switchSite)
         }
@@ -66,7 +65,7 @@ internal fun AccessSurface(
                 }
             }
             if (wide) {
-                if (resolving) BrandMark(80.dp)
+                if (resolving) ActivitySpinner()
                 else Row(Modifier.widthIn(max = 980.dp).fillMaxSize().padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(reveal.weight(.92f).fillMaxHeight().padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {

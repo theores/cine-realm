@@ -69,12 +69,15 @@ internal class LaunchFrame(private val decor: ViewGroup) : ViewTreeObserver.OnPr
             }
             if (line == null && cover.width > 0 && cover.height > 0) {
                 val density = cover.resources.displayMetrics.density
-                val w = minOf((112 * density).toInt(), cover.width / 3)
-                val h = (3 * density).toInt().coerceAtLeast(2)
+                val w = minOf((164 * density).toInt(), cover.width / 2)
+                val h = (5 * density).toInt().coerceAtLeast(3)
                 val x = (cover.width - w) / 2
-                val halfIcon = if (icon != null && icon.height > 0) icon.height * (if (android.os.Build.VERSION.SDK_INT >= 31) .32f else .5f)
-                    else (cover.background?.intrinsicHeight ?: 0).coerceAtLeast(0) / 2f
-                val top = (cover.height / 2 + halfIcon + 24 * density).toInt().coerceAtMost(cover.height - 5 * h)
+                val bottom = icon?.takeIf { it.height > 0 }?.bottom ?: (cover.height / 2 + 96 * density).toInt()
+                val top = minOf(bottom + (32 * density).toInt(), cover.height - 5 * h)
+                if (top < bottom + 2 * h) {
+                    cover.postOnAnimation { tick() }
+                    return
+                }
                 line = LaunchLine(cover.context).also {
                     it.layout(x, top, x + w, top + h)
                     cover.overlay.add(it)
@@ -104,7 +107,7 @@ private class LaunchLine(context: android.content.Context) : View(context) {
         val h = height.toFloat()
         val w = width.toFloat()
         paint.color = android.graphics.Color.WHITE
-        paint.alpha = (34 * opacity).toInt()
+        paint.alpha = (62 * opacity).toInt()
         canvas.drawRoundRect(0f, 0f, w, h, h / 2, h / 2, paint)
         val travel = (.5 - .5 * kotlin.math.cos(elapsed * Math.PI / 840)).toFloat()
         val length = w * (.27f + .48f * travel * (1 - travel))

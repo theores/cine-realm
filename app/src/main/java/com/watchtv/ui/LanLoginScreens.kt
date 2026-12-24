@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.*
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.withStarted
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.journeyapps.barcodescanner.*
@@ -103,35 +104,57 @@ private fun TvLoginCode(active: Boolean, refresh: Int, receive: (LanLogin) -> Un
     }
 }
 
+internal class PairLoginState {
+    var link by mutableStateOf("")
+    var error by mutableStateOf("")
+    var refresh by mutableIntStateOf(0)
+}
+
+// Own the ticket above both layouts. A lifecycle pause must not replace the QR
+// or cancel the response that consumes a one-use approval.
 @Composable
-internal fun PairLogin(model: AppViewModel, config: ServerConfig, signedIn: (ViewerApi) -> Unit) {
-    var link by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf("") }
-    var refresh by remember { mutableIntStateOf(0) }
+internal fun rememberPairLogin(model: AppViewModel, config: ServerConfig?, signedIn: (ViewerApi) -> Unit): PairLoginState {
+    val state = remember(config) { PairLoginState() }
+    val deliver by rememberUpdatedState(signedIn)
     val owner = LocalLifecycleOwner.current
-    LaunchedEffect(owner, refresh, config) {
-        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            link = ""
-            error = ""
-            try {
-                val client = model.viewerClient(config)
-                val ticket = client.startPair()
-                link = config.origin + "/cine-login.html#" + ticket.getString("id")
-                while (true) {
-                    delay(2200)
-                    if (client.pollPair(ticket)) {
-                        ensureActive()
-                        signedIn(client)
-                        break
-                    }
+    LaunchedEffect(state, state.refresh) {
+        if (config == null) return@LaunchedEffect
+        state.link = ""
+        state.error = ""
+        try {
+            val client = model.viewerClient(config)
+            val ticket = client.startPair()
+            state.link = config.origin + "/cine-login.html#" + ticket.getString("id")
+            var failures = 0
+            while (true) {
+                delay(1200)
+                owner.lifecycle.withStarted { }
+                val approved = try {
+                    client.pollPair(ticket).also { failures = 0 }
+                } catch (e: java.io.IOException) {
+                    if (e is ViewerError || ++failures >= 3) throw e
+                    continue
                 }
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) {
-                link = ""
-                error = if (e is ViewerError) e.message.orEmpty().ifBlank { "请刷新二维码" } else "无法连接，请重试"
+                if (approved) {
+                    ensureActive()
+                    state.link = ""
+                    deliver(client)
+                    break
+                }
             }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            state.link = ""
+            state.error = if (e is ViewerError) e.message.orEmpty().ifBlank { "请刷新二维码" } else "无法连接，请重试"
         }
     }
+    return state
+}
+
+@Composable
+internal fun PairLogin(state: PairLoginState) {
+    val link = state.link
+    val error = state.error
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (LocalWideMode.current) Text("扫码登录", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         if (link.isNotEmpty()) {
@@ -147,7 +170,7 @@ internal fun PairLogin(model: AppViewModel, config: ServerConfig, signedIn: (Vie
             Text("在手机上确认登录  ·  2 分钟内有效", color = StudioColors.Secondary, fontSize = 12.sp)
         } else if (error.isNotEmpty()) {
             Text(error, color = StudioColors.Secondary)
-            AccountAction("刷新二维码") { refresh++ }
+            AccountAction("刷新二维码") { state.refresh++ }
         } else ActivitySpinner()
     }
 }

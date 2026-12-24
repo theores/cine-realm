@@ -217,7 +217,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         featuredJob?.cancel(); liveSubscriptionJob?.cancel()
         homeGeneration++
         try {
-            prepareStartup(connected, checkConnection = false, openWhileLoading = !cancelJob, account = if (profile == null) null else site) {
+            prepareStartup(connected, checkConnection = false, openWhileLoading = !cancelJob || profile != null, account = if (profile == null) null else site) {
                 if (profile == null) credentials.clear()
                 store.saveAccount(config)
                 activate(connected, site.takeIf { profile != null })

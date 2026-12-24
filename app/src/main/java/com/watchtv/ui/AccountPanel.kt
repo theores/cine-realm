@@ -209,7 +209,11 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
                         else model.connectAccount(guest)
                     }
                 }
-            }) { client -> task { model.connectAccount(client) } }
+            }) { client -> task {
+                // Poll has already consumed the one-time ticket and set the session cookies.
+                client.info()
+                model.connectAccount(client)
+            } }
         return
     }
     if (signingIn && page in listOf(ViewerPage.SITE, ViewerPage.REGISTER)) {

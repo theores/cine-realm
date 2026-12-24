@@ -514,6 +514,65 @@ class V3InteractionTest {
         compose.runOnIdle { assertEquals(1, selected) }
         compose.mainClock.autoAdvance = true
     }
+    @Test fun browserApprovalSurvivesPauseWithoutReplacingTicket() {
+        val owner = object : androidx.lifecycle.LifecycleOwner {
+            override val lifecycle = androidx.lifecycle.LifecycleRegistry.createUnsafe(this).apply {
+                currentState = androidx.lifecycle.Lifecycle.State.RESUMED
+            }
+        }
+        val model = com.watchtv.AppViewModel(RuntimeEnvironment.getApplication(), false)
+        val store = androidx.lifecycle.ViewModelStore().apply { put("model", model) }
+        okhttp3.mockwebserver.MockWebServer().use { server ->
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("""{"code":0,"data":{"id":"original","secret":"private"}}"""))
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("""{"code":0,"data":{"approved":true}}""")
+                .addHeader("Set-Cookie", "ecohub_auth_token=viewer; Path=/; HttpOnly"))
+            val config = ServerConfig.parse(server.url("/").toString())
+            lateinit var state: PairLoginState
+            var received: ViewerApi? = null
+            compose.mainClock.autoAdvance = false
+            compose.setContent {
+                CompositionLocalProvider(androidx.lifecycle.compose.LocalLifecycleOwner provides owner) {
+                    state = rememberPairLogin(model, config) { received = it }
+                }
+            }
+            compose.mainClock.advanceTimeBy(32)
+            compose.waitUntil(10000) {
+                compose.mainClock.advanceTimeByFrame()
+                state.link.isNotEmpty() || state.error.isNotEmpty()
+            }
+            assertEquals(config.origin + "/cine-login.html#original", state.link)
+            compose.runOnIdle { owner.lifecycle.currentState = androidx.lifecycle.Lifecycle.State.CREATED }
+            compose.mainClock.advanceTimeBy(2500)
+            assertEquals(1, server.requestCount)
+            compose.runOnIdle { owner.lifecycle.currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
+            compose.waitUntil(10000) {
+                compose.mainClock.advanceTimeByFrame()
+                received != null || state.error.isNotEmpty()
+            }
+            assertEquals(2, server.requestCount)
+            assertTrue(requireNotNull(received).session().contains("ecohub_auth_token=viewer"))
+            assertEquals("", state.link)
+            compose.runOnIdle { store.clear() }
+        }
+    }
+
+    @Config(qualifiers = "w393dp-h774dp-mdpi")
+    @Test fun loginBackThenSettingsKeepsOneSettingsPage() {
+        val model = com.watchtv.AppViewModel(RuntimeEnvironment.getApplication(), false)
+        val holder = androidx.lifecycle.ViewModelStore().apply { put("model", model) }
+        model.navigate(com.watchtv.Screen.MINE)
+        compose.setContent {
+            val state by model.state.collectAsState()
+            WatchTheme { Box(Modifier.requiredSize(393.dp, 774.dp)) { WatchApp(state, model, false) } }
+        }
+        compose.runOnIdle { model.showAccount("") }
+        compose.onNodeWithTag("primary-navigation").assertDoesNotExist()
+        compose.runOnIdle { model.closeAccount() }
+        compose.onNodeWithText("应用设置").performClick()
+        compose.onNodeWithTag("page-SETTINGS").assertIsDisplayed()
+        compose.runOnIdle { holder.clear() }
+    }
+
     @Config(qualifiers = "w393dp-h774dp-mdpi")
     @Test fun secondaryNavigationPushesInAndPopsOutWithoutMovingUnderlyingPage() {
         val model = com.watchtv.AppViewModel(RuntimeEnvironment.getApplication(), startOnCreate = false)

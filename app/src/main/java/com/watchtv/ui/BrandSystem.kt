@@ -21,6 +21,9 @@ internal val ActionGradient = Brush.linearGradient(listOf(Color(0xff1579ed), Stu
 internal val SheetShape = RoundedCornerShape(21.dp)
 internal val ControlShape = RoundedCornerShape(16.dp)
 
+internal fun Modifier.portraitPreview() =
+    fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).aspectRatio(16f / 9f).sheetSurface()
+
 internal fun Modifier.sheetSurface(shape: Shape = SheetShape, raised: Boolean = false) =
     clip(shape).background(if (raised) StudioColors.Surface3 else StudioColors.Surface)
         .border(.65.dp, Brush.verticalGradient(listOf(Color.White.copy(.15f), Color.White.copy(.05f))), shape)

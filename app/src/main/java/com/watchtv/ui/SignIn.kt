@@ -75,9 +75,14 @@ internal fun SignIn(model: AppViewModel, site: ViewerApi?, exit: Boolean, resolv
             runCatching { account.requestFocus() }
         }
     }
+    val pair = rememberPairLogin(model, site?.config?.takeIf { bound && ready && (wide || scan) }, paired)
     val code: @Composable () -> Unit = {
-        if (ready) PairLogin(model, requireNotNull(site).config, paired)
-        else if (busy) ActivitySpinner()
+        if (busy) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActivitySpinner()
+                Text("正在登录…", color = StudioColors.Secondary)
+            }
+        } else if (ready) PairLogin(pair)
         else if (!wide) {
             Text(notice ?: "暂时无法连接", color = StudioColors.Secondary)
             AccountAction("重新连接", click = retry)
@@ -119,7 +124,11 @@ internal fun SignIn(model: AppViewModel, site: ViewerApi?, exit: Boolean, resolv
                 }
             }
         }
-        if (!wide && bound && scan) Box(Modifier.fillMaxWidth().height(310.dp), contentAlignment = Alignment.Center) { code() }
+        if (!wide && bound && scan) Column(Modifier.fillMaxWidth().heightIn(min = 310.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (ready && !notice.isNullOrBlank()) Text(notice, color = StudioColors.Orange)
+            Box(Modifier.fillMaxWidth().height(310.dp), contentAlignment = Alignment.Center) { code() }
+        }
         else fields()
     }
 }

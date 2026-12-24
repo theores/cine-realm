@@ -180,7 +180,7 @@ internal fun StudioLiveContent(catalog: LiveCatalog,
         }
     }
     if (wide) catalog() else Column(Modifier.fillMaxSize().padding(bottom = 86.dp)) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).aspectRatio(16f / 9f).sheetSurface()) {
+        Box(Modifier.portraitPreview()) {
             if (previewContent != null) previewContent() else LiveIdlePicture(Modifier.fillMaxSize())
         }
         Spacer(Modifier.height(12.dp))

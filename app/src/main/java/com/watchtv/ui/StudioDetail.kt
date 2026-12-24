@@ -216,9 +216,8 @@ fun StudioDetailContent(state: AppState, onBack: () -> Unit, onPlay: () -> Unit,
             Column(Modifier.fillMaxSize().padding(start = (60 * unit).dp, end = (60 * unit).dp, top = (12 * unit).dp, bottom = (20 * unit).dp)) {
                 Row(Modifier.height(heroHeight).fillMaxWidth().testTag("tv-detail-hero").padding(bottom = (20 * unit).dp),
                     horizontalArrangement = Arrangement.spacedBy((36 * unit).dp)) {
-                    val shape = RoundedCornerShape((24 * unit).dp)
-                    Box(Modifier.weight(1f).fillMaxHeight().clip(shape).then(previewFocus)
-                        .then(if (previewFocused) Modifier.border((3 * unit).dp, Color.White, shape) else Modifier)) { preview() }
+                    Box(Modifier.weight(1f).fillMaxHeight().sheetSurface().then(previewFocus)
+                        .then(if (previewFocused) Modifier.border((3 * unit).dp, Color.White, SheetShape) else Modifier)) { preview() }
                     Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) { metadata() }
                 }
                 sources()
@@ -227,7 +226,7 @@ fun StudioDetailContent(state: AppState, onBack: () -> Unit, onPlay: () -> Unit,
             }
         }
     } else Column(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).then(previewFocus)) { preview() }
+        Box(Modifier.portraitPreview().then(previewFocus)) { preview() }
         Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)) { heading() }
         LazyColumn(Modifier.weight(1f).testTag("detail-scroll"),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 40.dp),

@@ -11,6 +11,27 @@ import org.junit.Test
 class ViewerApiTest {
     private fun MockWebServer.site() = ViewerApi(ServerConfig.parse(url("/hub").toString()), base = OkHttpClient())
     private fun MockWebServer.ok(data: String) = enqueue(MockResponse().setBody("""{"code":0,"data":$data}"""))
+    @Test fun browserApprovalTransfersSessionToPollingClient() = runBlocking {
+        MockWebServer().use { server ->
+            val device = server.site()
+            server.ok("""{"id":"request","secret":"only-on-device"}""")
+            val ticket = device.startPair()
+            server.ok("""{"approved":false}""")
+            assertFalse(device.pollPair(ticket))
+            server.enqueue(MockResponse().addHeader("Set-Cookie", "ecohub_auth_token=approved; Path=/; HttpOnly")
+                .setBody("""{"code":0,"data":{"approved":true}}"""))
+            assertTrue(device.pollPair(ticket))
+            server.ok("""{"id":7,"userName":"viewer"}""")
+            assertEquals(7L, device.info().id)
+            assertEquals("/hub/api/cine-login/start", server.takeRequest().path)
+            repeat(2) {
+                val poll = server.takeRequest()
+                assertEquals("/hub/api/cine-login/poll", poll.path)
+                assertEquals("only-on-device", JSONObject(poll.body.readUtf8()).getString("secret"))
+            }
+            assertEquals("ecohub_auth_token=approved", server.takeRequest().getHeader("Cookie"))
+        }
+    }
     @Test fun registrationAndProfileUseTheSameMailboxFormat() = runBlocking {
         MockWebServer().use { server ->
             val site = server.site()

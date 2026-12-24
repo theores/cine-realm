@@ -105,9 +105,7 @@ internal class ViewerApi(val config: ServerConfig, saved: String = "", base: OkH
     }
     suspend fun pollPair(ticket: JSONObject): Boolean {
         val result = request("cine-login/poll", "POST", ticket) as JSONObject
-        if (!result.getBoolean("approved")) return false
-        info()
-        return true
+        return result.getBoolean("approved")
     }
     suspend fun approvePair(id: String) {
         requireLoginTransport()

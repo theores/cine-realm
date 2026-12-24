@@ -59,7 +59,7 @@ class LaunchFrameTest {
         slow.getPixels(pixels, 0, cover.width, 0, 0, cover.width, cover.height)
         val blue = pixels.indices.filter { Color.blue(pixels[it]) > 130 && Color.red(pixels[it]) < 160 }
         assertTrue("No line at ${elapsed()}, goneAt=$goneAt sdk=${android.os.Build.VERSION.SDK_INT}", blue.isNotEmpty())
-        assertTrue(blue.first() / cover.width > icon.bottom - 27)
+        assertTrue(blue.first() / cover.width >= icon.bottom + 30)
         advanceTo(420)
         assertFalse(slow.sameAs(snapshot()))
         assertTrue(frame.covering)

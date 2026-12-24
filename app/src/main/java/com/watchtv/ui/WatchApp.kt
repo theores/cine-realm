@@ -127,7 +127,14 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
             LocalLiveSwitchMessage provides state.liveSwitchMessage) {
             val route = if (root) "primary" else com.watchtv.pageKey(state.screen)
             val target = PageTarget(route, state.screen, state.backNavigationId)
-            val navigation = androidx.compose.animation.core.updateTransition(target, label = "secondaryNavigation")
+            val accountPanel by model.accountPanel.collectAsStateWithLifecycle()
+            val login = accountPanel ?: if ((!isTv || model.boundOrigin != null) && state.screen == Screen.SETUP && state.viewer == null)
+                model.rememberedServer() else null
+            // The account flow replaces AnimatedContent. Its transition must not
+            // retain animations or outgoing pages from the disposed subtree.
+            val navigation = key(login != null) {
+                androidx.compose.animation.core.updateTransition(target, label = "secondaryNavigation")
+            }
             // Fetch immediately, but keep player construction off the incoming slide.
             val enteringDetail = pageAnimations && state.screen == Screen.DETAIL &&
                 navigation.currentState.key != target.key && navigation.currentState.screen != Screen.PLAYER
@@ -189,12 +196,13 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
                 castState.error?.takeIf { !castPicker && !castState.active }?.let { android.widget.Toast.makeText(castContext, it, android.widget.Toast.LENGTH_LONG).show() }
             }
             val snapshots = remember { mutableMapOf<String, AppState>() }
-            SideEffect { snapshots[route] = state }
             CompositionLocalProvider(LocalCastControls provides castControls) {
-            val renderPage: @Composable (PageTarget) -> Unit = { page ->
+            val renderPage: @Composable (PageTarget) -> Unit = render@{ page ->
                 DisposableEffect(page.key) { onDispose { snapshots.remove(page.key) } }
                 val active = page.key == route
-                val snapshot = if (active) state else snapshots[page.key] ?: state
+                if (active) SideEffect { snapshots[page.key] = state }
+                // A disposed page must never register the incoming page's saveable key.
+                val snapshot = if (active) state else snapshots[page.key] ?: return@render
                 Box(Modifier.fillMaxSize()
                     .then(if (snapshot.screen in listOf(Screen.PLAYER, Screen.LIVE_PLAYER)) Modifier.background(Color.Black) else Modifier.brandBackdrop(wide, false))
                     .then(if (!wide && isPrimaryPage(snapshot.screen, false))
@@ -207,9 +215,6 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
                         { visible -> livePreviewCount = (livePreviewCount + if (visible) 1 else -1).coerceAtLeast(0) }) { activity?.finish() }
                 }
             }
-            val accountPanel by model.accountPanel.collectAsStateWithLifecycle()
-            val login = accountPanel ?: if ((!isTv || model.boundOrigin != null) && state.screen == Screen.SETUP && state.viewer == null)
-                model.rememberedServer() else null
             if (login != null) key(login) {
                 // Keep the form's coroutine alive while authentication switches SETUP to STARTUP.
                 LaunchedEffect(login) { if (model.accountPanel.value == null) model.showAccount(login) }
@@ -361,7 +366,8 @@ private fun PageScaffold(state: AppState, model: AppViewModel, first: FocusReque
             (enter togetherWith exit).using(null)
         }, label = "primaryContent") { page ->
             DisposableEffect(page) { onDispose { snapshots.remove(page) } }
-            renderContent(if (page == route) state else snapshots[page] ?: state, page == route)
+            if (page == route) renderContent(state, true)
+            else snapshots[page]?.let { renderContent(it, false) }
         }
         else if (root && wide && remote) {
             val retained = remember(state.server, state.settingsRevision) { linkedMapOf<String, AppState>() }
