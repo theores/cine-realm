@@ -58,7 +58,8 @@ internal fun siteRelease(json: JSONObject, origin: String, installed: Int): Rele
 }
 
 internal enum class Step { Checking, Current, Failed, Available, Downloading, Ready, Permission }
-internal data class UpdateState(val step: Step, val release: Release? = null, val progress: Int = 0, val message: String = "")
+internal data class UpdateState(val step: Step, val release: Release? = null, val progress: Int = 0,
+    val message: String = "", val hidden: Boolean = false, val justDownloaded: Boolean = false)
 
 internal class AppUpdates @JvmOverloads constructor(app: Application,
     private val client: OkHttpClient = OkHttpClient.Builder().followSslRedirects(false)
@@ -106,13 +107,22 @@ internal class AppUpdates @JvmOverloads constructor(app: Application,
         state.value = null
     }
 
-    fun skip() {
-        state.value?.release?.let { prefs.edit().putInt("skip", it.code).apply() }
-        close()
+    fun dismiss(step: Step) {
+        val current = state.value ?: return
+        if (current.step != step) return
+        when (step) {
+            Step.Downloading -> state.value = current.copy(hidden = true)
+            Step.Ready, Step.Permission -> state.value = current.copy(step = Step.Ready, hidden = true, justDownloaded = false)
+            else -> close()
+        }
     }
 
     fun checkForUpdates(manual: Boolean) {
-        if (state.value?.step in setOf(Step.Checking, Step.Downloading, Step.Ready, Step.Permission)) return
+        val current = state.value
+        if (current != null && current.step in setOf(Step.Checking, Step.Downloading, Step.Ready, Step.Permission)) {
+            if (manual) state.value = current.copy(hidden = false)
+            return
+        }
         if (!manual && (job?.isActive == true || state.value != null)) return
         close()
         if (manual) state.value = UpdateState(Step.Checking)
@@ -123,16 +133,21 @@ internal class AppUpdates @JvmOverloads constructor(app: Application,
                     if (channel != null) try {
                         val json = metadata("$channel/api/cine-realm/status").getJSONObject("data")
                         val release = siteRelease(json, channel, BuildConfig.VERSION_CODE)
-                        if (release != null || (json.optString("issue").isBlank() && !json.optBoolean("checking")))
+                        val latest = json.optString("latest").removePrefix("v")
+                        val stale = latest.isNotBlank() && releaseCode(latest) > releaseCode(json.getString("version").removePrefix("v"))
+                        if (!stale && (release != null || (json.optString("issue").isBlank() && !json.optBoolean("checking"))))
                             return@withContext release
                     } catch (e: CancellationException) { throw e }
                     catch (_: Exception) { ensureActive() }
                     ensureActive()
                     parseRelease(metadata("https://api.github.com/repos/$repo/releases/latest"), repo, BuildConfig.VERSION_CODE)
                 }
-                if (result != null && (manual || prefs.getInt("skip", 0) != result.code))
-                    state.value = UpdateState(Step.Available, result)
-                else if (manual) state.value = UpdateState(Step.Current)
+                if (result != null) {
+                    val cached = withContext(Dispatchers.IO) {
+                        archiveFile(result).isFile && runCatching { verifyForInstall(result) }.isSuccess
+                    }
+                    state.value = UpdateState(if (cached) Step.Ready else Step.Available, result)
+                } else if (manual) state.value = UpdateState(Step.Current)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 ensureActive()
@@ -162,7 +177,7 @@ internal class AppUpdates @JvmOverloads constructor(app: Application,
         if (job?.isActive == true) return
         val pending = (if (release.url == "$channel/api/cine-realm.apk") localClient else client).newCall(Request.Builder().url(release.url).build())
         call = pending
-        state.value = UpdateState(Step.Downloading, release)
+        state.value = UpdateState(Step.Downloading, release, hidden = true)
         job = viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
@@ -192,7 +207,7 @@ internal class AppUpdates @JvmOverloads constructor(app: Application,
                                     val next = (count * 100 / release.size).toInt()
                                     if (next != percent) withContext(Dispatchers.Main) {
                                         percent = next
-                                        state.value = UpdateState(Step.Downloading, release, next)
+                                        state.value = state.value?.copy(progress = next)
                                     }
                                 }
                             }
@@ -203,7 +218,7 @@ internal class AppUpdates @JvmOverloads constructor(app: Application,
                         check(temp.renameTo(file))
                     } finally { temp.delete() }
                 }
-                state.value = UpdateState(Step.Ready, release)
+                state.value = UpdateState(Step.Ready, release, justDownloaded = true)
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
                 ensureActive()

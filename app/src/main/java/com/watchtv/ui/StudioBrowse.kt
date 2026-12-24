@@ -350,6 +350,7 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
                     val updateLabel = when (update?.step) {
                         com.watchtv.data.Step.Checking -> "检查中…"
                         com.watchtv.data.Step.Downloading -> "${update.progress}%"
+                        com.watchtv.data.Step.Ready, com.watchtv.data.Step.Permission -> "新版本已就绪"
                         com.watchtv.data.Step.Available -> "新版 ${update.release?.version}"
                         com.watchtv.data.Step.Failed -> "重试"
                         else -> ""

@@ -21,6 +21,34 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TabMotionTest {
     @get:Rule val compose = createComposeRule()
+    @Test fun updateOffersBackgroundDownloadThenInstallNowOrLater() {
+        val updater = com.watchtv.data.AppUpdates(org.robolectric.RuntimeEnvironment.getApplication())
+        val release = com.watchtv.data.Release("2.0.0", 2000000, "更新说明", "", 1024, "a".repeat(64))
+        updater.state.value = com.watchtv.data.UpdateState(com.watchtv.data.Step.Available, release)
+        compose.setContent { WatchTheme { UpdateDialog(updater) } }
+        compose.onNodeWithText("后台下载").assertIsDisplayed()
+        compose.onNodeWithText("跳过此版").assertDoesNotExist()
+        compose.onNodeWithText("稍后").assertDoesNotExist()
+        compose.runOnIdle {
+            updater.state.value = com.watchtv.data.UpdateState(com.watchtv.data.Step.Downloading, release, 44, hidden = true)
+        }
+        compose.onNodeWithText("正在下载").assertDoesNotExist()
+        compose.runOnIdle { updater.checkForUpdates(true) }
+        compose.onNodeWithText("44%").assertIsDisplayed()
+        compose.onNodeWithText("后台下载").performClick()
+        compose.onNodeWithText("正在下载").assertDoesNotExist()
+        compose.runOnIdle {
+            org.junit.Assert.assertEquals(44, updater.state.value?.progress)
+            updater.state.value = com.watchtv.data.UpdateState(com.watchtv.data.Step.Ready, release, justDownloaded = true)
+        }
+        compose.onNodeWithText("新版本已就绪").assertIsDisplayed()
+        compose.onNodeWithText("立即安装").assertIsDisplayed()
+        compose.onNodeWithText("稍后安装").performClick()
+        compose.onNodeWithText("新版本已就绪").assertDoesNotExist()
+        compose.runOnIdle { updater.checkForUpdates(true) }
+        compose.onNodeWithText("立即安装").assertIsDisplayed()
+        compose.runOnIdle { updater.close() }
+    }
     @Test fun currentNoticeExpiresOnOriginalDeadlineAcrossPageChanges() {
         val updater = com.watchtv.data.AppUpdates(org.robolectric.RuntimeEnvironment.getApplication())
         val allowDialog = androidx.compose.runtime.mutableStateOf(true)

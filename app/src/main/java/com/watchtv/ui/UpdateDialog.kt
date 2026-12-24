@@ -10,6 +10,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.focusable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
@@ -26,9 +27,9 @@ internal val LocalUpdates = staticCompositionLocalOf<AppUpdates?> { null }
 
 @Composable
 internal fun UpdateDialog(updater: AppUpdates, allowDialog: Boolean = true) {
-    val value by updater.state.collectAsState()
+    val value by updater.state.collectAsStateWithLifecycle(minActiveState = androidx.lifecycle.Lifecycle.State.RESUMED)
     val state = value ?: return
-    if (state.step == Step.Checking) return
+    if (state.hidden || state.step == Step.Checking) return
     if (state.step == Step.Current) {
         var showing by remember { mutableStateOf(false) }
         LaunchedEffect(state) {
@@ -57,17 +58,18 @@ internal fun UpdateDialog(updater: AppUpdates, allowDialog: Boolean = true) {
     val context = LocalContext.current
     val autoInstall by updater.autoInstall.collectAsState()
     LaunchedEffect(state.step, autoInstall) {
-        if (autoInstall && state.step == Step.Ready) updater.install(context, requireNotNull(release))
+        if (autoInstall && state.step == Step.Ready && state.justDownloaded) updater.install(context, requireNotNull(release))
     }
     val title = when (state.step) {
         Step.Checking, Step.Current -> return
         Step.Failed -> if (release == null) "无法检查更新" else "更新未完成"
         Step.Available -> "发现新版本"
         Step.Downloading -> "正在下载"
-        Step.Ready -> "下载完成"
+        Step.Ready -> "新版本已就绪"
         Step.Permission -> "允许安装应用"
     }
-    StudioPopup(title, updater::close) { dismiss ->
+    key(state.step) {
+    StudioPopup(title, { updater.dismiss(state.step) }, showClose = state.step != Step.Ready) { dismiss ->
         val action = remember { FocusRequester() }
         val remote = LocalTvMode.current || LocalRemoteControls.current
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -96,8 +98,9 @@ internal fun UpdateDialog(updater: AppUpdates, allowDialog: Boolean = true) {
             if (state.step == Step.Downloading) androidx.compose.material3.LinearProgressIndicator(
                 progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth(), color = Mint)
             val label = when (state.step) {
-                Step.Available -> "下载更新"
-                Step.Ready, Step.Permission -> "安装更新"
+                Step.Available, Step.Downloading -> "后台下载"
+                Step.Ready -> "立即安装"
+                Step.Permission -> "继续安装"
                 Step.Failed -> "重试"
                 else -> "取消"
             }
@@ -109,11 +112,11 @@ internal fun UpdateDialog(updater: AppUpdates, allowDialog: Boolean = true) {
                     else -> dismiss {}
                 }
             }
-            if (state.step == Step.Available) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FocusButton("跳过此版", Modifier.weight(1f)) { dismiss { updater.skip() } }
-                FocusButton("稍后", Modifier.weight(1f)) { dismiss {} }
+            if (state.step == Step.Ready) {
+                FocusButton("稍后安装", Modifier.fillMaxWidth()) { dismiss {} }
             }
         }
         if (remote) LaunchedEffect(state.step) { action.requestFocus() }
+    }
     }
 }
