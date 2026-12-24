@@ -56,7 +56,7 @@ fun posterGradient(movie: Movie): Brush {
 
 @Composable
 fun StudioPoster(movie: Movie, modifier: Modifier = Modifier, backdrop: Boolean = false, size: PosterSize = PosterSize.CARD, onResult: ((Boolean) -> Unit)? = null) {
-    val url = if (backdrop) usablePosterUrl(movie.backdrop).ifBlank { usablePosterUrl(movie.picture) } else usablePosterUrl(movie.picture)
+    val url = if (backdrop) usablePosterUrl(movie.backdrop).ifBlank { usablePosterUrl(movie.picture) } else usablePosterUrl(movie.picture).ifBlank { usablePosterUrl(movie.backdrop) }
     Box(modifier.background(remember(movie.id) { posterGradient(movie) })) {
         PosterImage(url, movie.name, Modifier.fillMaxSize(), onResult = onResult, size = size)
     }

@@ -144,7 +144,7 @@ internal fun StudioTvSearchContent(state: AppState, onSearch: (String, String) -
     LaunchedEffect(signature) { if (previous != signature) { grid.scrollToItem(0); previous = signature } }
     PageReselectEffect { animated -> if (animated) grid.animateScrollToItem(0) else grid.scrollToItem(0) }
     if (ready) AutoPageOnEnd(state, "${state.server}|search|$signature", grid, onMore)
-    BoxWithConstraints(Modifier.fillMaxSize().brandBackdrop(wide = true, vivid = false).testTag("tv-search-stage")) {
+    BoxWithConstraints(Modifier.fillMaxSize().testTag("tv-search-stage")) {
         val verticalScale = maxHeight.value / 900f
         val unit = minOf(LocalStudioScale.current, if (tv) verticalScale else verticalScale.coerceAtLeast(.36f))
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy((40 * unit).dp)) {

@@ -34,9 +34,9 @@ object PosterRepository {
             .build().also { loader = it }
     }
 
-    fun request(context: Context, url: String, size: PosterSize, retry: Boolean = false, crossfadeMillis: Int = 0): ImageRequest =
+    fun request(context: Context, url: String, size: PosterSize, retry: Boolean = false, crossfadeMillis: Int = 0, cacheUrl: String = url): ImageRequest =
         ImageRequest.Builder(context.applicationContext).data(url.ifBlank { null })
-            .size(size.width, size.height).memoryCacheKey("$url@${size.name}")
+            .size(size.width, size.height).diskCacheKey(cacheUrl).memoryCacheKey("$cacheUrl@${size.name}")
             .crossfade(crossfadeMillis)
             .apply {
                 ImagePolicy.headers(url).forEach { (name, value) -> addHeader(name, value) }

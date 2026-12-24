@@ -101,6 +101,7 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
         BackHandler(enabled = root && !wide && state.screen != Screen.HOME) { model.navigate(Screen.HOME) }
         val updater: com.watchtv.data.AppUpdates = androidx.lifecycle.viewmodel.compose.viewModel()
         CompositionLocalProvider(LocalUpdates provides updater, LocalInteractionEffects provides state.interactionEffects,
+            LocalPosterSite provides (model.boundOrigin ?: state.server),
             androidx.compose.foundation.LocalIndication provides (if (state.interactionEffects) indication else NoPressIndication),
             androidx.compose.material3.LocalRippleConfiguration provides ripple.takeIf { state.interactionEffects },
             LocalTvMode provides isTv, LocalWideMode provides wide, LocalRemoteControls provides remote,

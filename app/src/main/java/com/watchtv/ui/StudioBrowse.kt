@@ -288,9 +288,10 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
     val horizontal = if (wide) posterFocusGutter() else 16.dp
     val profileList = rememberLazyListState()
     PageReselectEffect { animated -> if (animated) profileList.animateScrollToItem(0) else profileList.scrollToItem(0) }
-    LazyColumn(Modifier.fillMaxSize().pageScroll().background(Brush.verticalGradient(
-        listOf(Color(0xff1c2941), Color.Transparent), endY = with(androidx.compose.ui.platform.LocalDensity.current) { 240.dp.toPx() })),
-        state = profileList, contentPadding = PaddingValues(top = 16.dp, bottom = 96.dp)) {
+    val topFade = if (wide) Modifier else Modifier.background(Brush.verticalGradient(
+        listOf(Color(0xff1c2941), Color.Transparent), endY = with(androidx.compose.ui.platform.LocalDensity.current) { 240.dp.toPx() }))
+    LazyColumn(Modifier.fillMaxSize().pageScroll().then(topFade),
+        state = profileList, contentPadding = if (wide) PaddingValues(bottom = 24.dp) else PaddingValues(top = 16.dp, bottom = 96.dp)) {
         if (state.restoringViewer) item {
             Row(Modifier.fillMaxWidth().padding(horizontal = horizontal, vertical = 18.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -25,6 +25,16 @@ import com.watchtv.data.PosterRepository
 import com.watchtv.data.PosterSize
 
 internal const val ArtworkFadeMillis = 180
+internal val LocalPosterSite = staticCompositionLocalOf { "" }
+
+// Limit failover to public, unsigned Jetpack artwork. Never forward tokens or arbitrary URLs.
+private val publicArtwork = Regex("""https://(i[012]\.wp\.com/(?:image\.tmdb\.org/t/p/(?:original|w[0-9]{2,4})|(?:hongniuzyimage\.com|pic\.(?:yayazy|niuniuzy)\.info)/(?:cover|upload/vod/[0-9-]{6,16}))/[A-Za-z0-9_-]{4,100}\.(?:jpg|jpeg|png|webp))""")
+internal fun siteArtwork(site: String, picture: String): String? {
+    val path = publicArtwork.matchEntire(picture)?.groupValues?.get(1) ?: return null
+    val origin = site.toHttpUrlOrNull()?.takeIf { it.isHttps && it.username.isEmpty() && it.password.isEmpty() } ?: return null
+    return origin.newBuilder().encodedPath("/api/cine-realm/poster").query(null).fragment(null)
+        .addQueryParameter("path", path).build().toString()
+}
 
 internal fun usablePosterUrl(value: String): String = value.trim().takeUnless { it.lowercase() in setOf("", "null", "undefined") }.orEmpty()
 
@@ -56,15 +66,19 @@ fun PosterImage(
         return
     }
 
-    var status by remember(posterUrl, size) { mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty) }
+    val site = LocalPosterSite.current
+    val alternate = remember(site, posterUrl) { siteArtwork(site, posterUrl) }
+    var viaSite by remember(site, posterUrl, size) { mutableStateOf(false) }
+    val source = if (viaSite) alternate ?: posterUrl else posterUrl
+    var status by remember(source, size) { mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty) }
     // Retain successful painters while the tab is hidden; defer new network requests until it is visible.
     if (!active && status !is AsyncImagePainter.State.Success) {
         if (status is AsyncImagePainter.State.Error) DefaultPoster(modifier) else Box(modifier.background(Panel))
         return
     }
     val context = LocalContext.current
-    val request = remember(context, posterUrl, size) {
-        PosterRepository.request(context, posterUrl, size, crossfadeMillis = ArtworkFadeMillis)
+    val request = remember(context, source, size) {
+        PosterRepository.request(context, source, size, crossfadeMillis = ArtworkFadeMillis, cacheUrl = posterUrl)
     }
     val started = remember(request) { SystemClock.elapsedRealtime() }
     var reported by remember(request) { mutableStateOf(false) }
@@ -74,7 +88,10 @@ fun PosterImage(
                 status = it
                 if (!reported && (it is AsyncImagePainter.State.Success || it is AsyncImagePainter.State.Error)) {
                     reported = true
-                    latestResult?.invoke(it is AsyncImagePainter.State.Success)
+                    val error = (it as? AsyncImagePainter.State.Error)?.result?.throwable
+                    if (error is java.io.IOException && !viaSite && alternate != null) {
+                        viaSite = true
+                    } else latestResult?.invoke(it is AsyncImagePainter.State.Success)
                     val outcome = when (it) {
                         is AsyncImagePainter.State.Success -> "ok:${it.result.dataSource}"
                         is AsyncImagePainter.State.Error -> "error:${(it.result.throwable as? HttpException)?.response?.code ?: it.result.throwable.javaClass.simpleName}"
@@ -82,11 +99,11 @@ fun PosterImage(
                     }
                     // 仅调试构建记录域名、结果及耗时，不记录图片路径、查询参数和订阅密钥。
                     if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
-                        Log.d("WatchTvPoster", "host=${url.toHttpUrlOrNull()?.host.orEmpty()} result=$outcome elapsedMs=${SystemClock.elapsedRealtime() - started}")
+                        Log.d("WatchTvPoster", "host=${source.toHttpUrlOrNull()?.host.orEmpty()} result=$outcome elapsedMs=${SystemClock.elapsedRealtime() - started}")
                     }
                 }
             })
         val failure = status as? AsyncImagePainter.State.Error
-        if (failure != null) DefaultPoster(Modifier.fillMaxSize())
+        if (failure != null && !(viaSite && source == posterUrl)) DefaultPoster(Modifier.fillMaxSize())
     }
 }
