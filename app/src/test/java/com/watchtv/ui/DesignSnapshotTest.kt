@@ -122,7 +122,7 @@ class DesignSnapshotTest {
         compose.onNodeWithTag(captureTag).captureRoboImage("build/outputs/design/$name.png")
     }
     @Test fun brandStartup() = capture("brand-launch",false) {
-        StartupScreen(state.startupStage,null,{},{})
+        StartupScreen(null,{},{})
     }
     @Test fun brandSetup() = capture("brand-setup",false) {
         val model = androidx.compose.runtime.remember { com.watchtv.AppViewModel(org.robolectric.RuntimeEnvironment.getApplication(),false) }

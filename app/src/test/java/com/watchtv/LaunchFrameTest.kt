@@ -60,11 +60,11 @@ class LaunchFrameTest {
         val blue = pixels.indices.filter { Color.blue(pixels[it]) > 130 && Color.red(pixels[it]) < 160 }
         assertTrue("No line at ${elapsed()}, goneAt=$goneAt sdk=${android.os.Build.VERSION.SDK_INT}", blue.isNotEmpty())
         assertTrue(blue.first() / cover.width >= icon.bottom + 30)
-        advanceTo(420)
+        advanceTo(1400)
         assertFalse(slow.sameAs(snapshot()))
         assertTrue(frame.covering)
         frame.update(AppState(screen = Screen.HOME), false)
-        advanceTo(900)
+        advanceTo(1900)
         assertEquals("cover alpha=${cover.alpha}", 1, removed)
         assertFalse(frame.covering)
         frame.dispose()

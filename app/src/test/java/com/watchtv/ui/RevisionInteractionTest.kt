@@ -221,12 +221,15 @@ class RevisionInteractionTest {
         compose.onNodeWithText("首页").performClick()
         compose.runOnIdle { assertEquals(Screen.HOME, model.state.value.screen); owner.clear() }
     }
-    @Test fun startupOffersRetryOnlyOnSlowConnections() {
-        compose.setContent { WatchTheme { StartupScreen(StartupStage.CATALOG, null, {}, {}) } }
-        compose.onNodeWithTag("startup-connection").assertIsDisplayed()
-        compose.onNodeWithText("重试").assertDoesNotExist()
+    @Test fun startupOffersRetryOnlyOnFailure() {
+        val error = androidx.compose.runtime.mutableStateOf<String?>(null)
+        compose.setContent { WatchTheme { StartupScreen(error.value, {}, {}) } }
         compose.mainClock.advanceTimeBy(2000)
-        compose.onNodeWithText("重试").assertIsDisplayed()
+        compose.onNodeWithText("重试").assertDoesNotExist()
+        compose.onNodeWithText("重新加载").assertDoesNotExist()
+        compose.onNodeWithText("连接站点所需时间较长").assertDoesNotExist()
+        compose.runOnIdle { error.value = "连接超时" }
+        compose.onNodeWithText("重新加载").assertIsDisplayed()
     }
     @Test fun wideHeroKeepsActionsFixedWhenSynopsisAndCreditsChange() {
         var movie by mutableStateOf(Movie("hero-layout", "标题", description = "短简介"))

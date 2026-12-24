@@ -15,6 +15,7 @@ internal class LaunchFrame(private val decor: ViewGroup) : ViewTreeObserver.OnPr
     var covering = false
         private set
     private var pending = true
+    private var selectingDestination = true
     init {
         decor.viewTreeObserver.addOnPreDrawListener(this)
     }
@@ -22,8 +23,9 @@ internal class LaunchFrame(private val decor: ViewGroup) : ViewTreeObserver.OnPr
     fun update(state: AppState, accountOpen: Boolean) {
         if (disposed) return
         val home = state.screen == Screen.HOME && !accountOpen && state.error == null && state.homeError == null
-        pending = !accountOpen && state.error == null && (state.screen == Screen.STARTUP ||
-            (home && state.loadingHome && state.home.banners.isEmpty() && state.home.shelves.none { it.movies.isNotEmpty() }))
+        selectingDestination = !accountOpen && state.screen == Screen.STARTUP && state.error == null
+        pending = selectingDestination || (home && state.loadingHome && state.home.banners.isEmpty() &&
+            state.home.shelves.none { it.movies.isNotEmpty() })
     }
 
     override fun onPreDraw(): Boolean {
@@ -59,7 +61,9 @@ internal class LaunchFrame(private val decor: ViewGroup) : ViewTreeObserver.OnPr
         fun tick() {
             if (disposed || finished) return
             val now = SystemClock.uptimeMillis()
-            if (!pending || now - firstDraw >= 950) {
+            // The short artwork budget only applies after the home UI is usable.
+            // While routing, keep the original splash until a destination or error exists.
+            if (!pending || (!selectingDestination && now - firstDraw >= 950)) {
                 finished = true
                 cover.animate().alpha(0f).setDuration(125L).withEndAction {
                     release?.invoke()

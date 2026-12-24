@@ -10,7 +10,6 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.watchtv.AppState
 import com.watchtv.Screen
-import com.watchtv.data.StartupStage
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -23,7 +22,7 @@ class StartupAndWideTest {
         var ready by mutableStateOf(false)
         compose.setContent {
             WatchTheme {
-                if (!ready) StartupScreen(StartupStage.CATALOG, null, {}, {})
+                if (!ready) StartupScreen(null, {}, {})
                 else MobileShell(Screen.HOME, {}, {}) {}
             }
         }
@@ -38,11 +37,11 @@ class StartupAndWideTest {
         var retries = 0
         var sources = 0
         compose.setContent {
-            WatchTheme { StartupScreen(StartupStage.CONNECTING, "网络连接失败", { retries++ }, { sources++ }) }
+            WatchTheme { StartupScreen("网络连接失败", { retries++ }, { sources++ }) }
         }
         compose.onNodeWithText("首页").assertDoesNotExist()
         compose.onNodeWithText("重新加载").performClick()
-        compose.onNodeWithText("检查软件源").performClick()
+        compose.onNodeWithText("重新连接").performClick()
         compose.runOnIdle { assertEquals(1, retries); assertEquals(1, sources) }
     }
 

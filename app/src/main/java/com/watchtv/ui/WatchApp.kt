@@ -51,8 +51,6 @@ fun WatchApp(state: AppState, model: AppViewModel, isTv: Boolean) {
     // Keep first paint independent of the playback, casting and navigation trees.
     val accountPanel by model.accountPanel.collectAsStateWithLifecycle()
     val restoring = state.screen == Screen.STARTUP && state.error == null && accountPanel == null
-    val waiting = state.screen == Screen.HOME && state.loadingHome && accountPanel == null &&
-        state.home.banners.isEmpty() && state.home.shelves.none { it.movies.isNotEmpty() }
     val activity = androidx.activity.compose.LocalActivity.current
     val config = androidx.compose.ui.platform.LocalConfiguration.current
     val wide = config.screenWidthDp > config.screenHeightDp
@@ -60,18 +58,17 @@ fun WatchApp(state: AppState, model: AppViewModel, isTv: Boolean) {
         activity?.applySystemBars(wide)
         onDispose { }
     }
+    var hasShownPage by remember { mutableStateOf(false) }
     if (restoring) {
-        StartupScreen(state.startupStage, null, model::retry, { model.navigate(Screen.SETUP) })
+        // The platform splash owns cold startup. Only draw here for an in-app reconnect.
+        if (hasShownPage) StartupScreen(null, model::retry, { model.navigate(Screen.SETUP) })
         return
     }
+    SideEffect { hasShownPage = true }
     if (state.screen == Screen.MINE || state.screen == Screen.PROFILE) {
         LaunchedEffect(model, state.viewer?.avatar, state.viewer?.id, state.screen) { model.loadProfileAvatar() }
     }
-    Box(Modifier.fillMaxSize()) {
-        key(state.settingsRevision) { WatchSession(state, model, isTv) }
-        if (waiting) StartupScreen(com.watchtv.data.StartupStage.CATALOG, null, model::refreshHome,
-            { model.navigate(Screen.SETUP) }, showBackdrop = false)
-    }
+    key(state.settingsRevision) { WatchSession(state, model, isTv) }
 }
 
 @Composable
@@ -458,7 +455,7 @@ private fun PageScaffold(state: AppState, model: AppViewModel, first: FocusReque
 @Composable
 private fun AppContent(state: AppState, model: AppViewModel, first: FocusRequester, wide: Boolean, session: PlaybackSession?, liveSession: PlaybackSession?, active: Boolean, onLivePreview: (Boolean) -> Unit) {
     if (state.screen == Screen.STARTUP) {
-        StartupScreen(state.startupStage, state.error, model::retry, { model.navigate(Screen.SETUP) })
+        StartupScreen(state.error, model::retry, { model.navigate(Screen.SETUP) })
         return
     }
     Column(Modifier.fillMaxSize()) {
