@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -186,10 +187,10 @@ fun TvShell(state: AppState, onNavigate: (Screen) -> Unit, onExit: () -> Unit,
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val unit = LocalStudioScale.current
-        val home = state.screen == Screen.HOME
+        val railWidth = tvRailWidth(unit)
         val viewportHeight = maxHeight
-        Row(Modifier.fillMaxSize().brandBackdrop(wide = true, vivid = false)) {
-            Column(Modifier.width(maxOf(74.dp, (160 * unit).dp)).fillMaxHeight().testTag("primary-navigation")
+        Box(Modifier.fillMaxSize().brandBackdrop(wide = true, vivid = false)) {
+            Column(Modifier.zIndex(1f).width(railWidth).fillMaxHeight().testTag("primary-navigation")
                 .onFocusChanged { railFocused = it.hasFocus }.focusGroup()
                 .onPreviewKeyEvent {
                     if (remoteControls && it.type == KeyEventType.KeyDown && it.key == Key.DirectionRight) {
@@ -213,7 +214,7 @@ fun TvShell(state: AppState, onNavigate: (Screen) -> Unit, onExit: () -> Unit,
                     ((viewportHeight - (196 * unit).dp) / wideTabs.size).coerceAtLeast(44.dp))
                 val position by tabPosition(wideTabs.indexOfFirst { it.first == state.screen })
                 Column(Modifier.fillMaxWidth().clip(capsule)
-                    .background(Brush.verticalGradient(listOf(Color(0xc12d3547), Color(0x921b202e))))
+                    .background(Brush.verticalGradient(listOf(Color(0xac283143), Color(0x86131825))))
                     .border(.8.dp, glassRim, capsule).padding(horizontal = (8 * unit).dp, vertical = (14 * unit).dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     BrandMark((76 * unit).dp, Modifier.padding(top = (6 * unit).dp), com.watchtv.BuildConfig.NAME)
@@ -232,10 +233,10 @@ fun TvShell(state: AppState, onNavigate: (Screen) -> Unit, onExit: () -> Unit,
                     }
                 }
             }
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-                Box(Modifier.fillMaxSize().then(if (restoresPageFocus) Modifier else Modifier.tvPagePadding(home, unit))
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().then(if (restoresPageFocus) Modifier else Modifier.tvPagePadding(state.screen, unit))
                     .focusRequester(contentFocus).focusProperties { this.onExit = { if (remoteControls && requestedFocusDirection == FocusDirection.Left) activeFocus.requestFocus() } }.focusGroup()) {
-                    CompositionLocalProvider(LocalPreferredContentFocus provides preferred, LocalMenuFocus provides menuFocus,
+                    CompositionLocalProvider(LocalRailSpace provides railWidth, LocalPreferredContentFocus provides preferred, LocalMenuFocus provides menuFocus,
                         LocalStartupHeroFocus provides consumeStartup.takeIf { startupHero }) { content() }
                 }
                 TvTopBar(state)
@@ -250,9 +251,13 @@ fun TvShell(state: AppState, onNavigate: (Screen) -> Unit, onExit: () -> Unit,
 
 internal fun widePageGutter(unit: Float) = (48 * unit).dp
 
-internal fun Modifier.tvPagePadding(home: Boolean, unit: Float): Modifier =
-    if (home) this else padding(start = widePageGutter(unit), end = widePageGutter(unit),
-        top = (80 * unit).dp, bottom = (24 * unit).dp)
+internal val LocalRailSpace = staticCompositionLocalOf { 0.dp }
+internal fun tvRailWidth(unit: Float) = maxOf(74.dp, (160 * unit).dp)
+internal fun Modifier.tvPagePadding(screen: Screen, unit: Float): Modifier {
+    if (screen == Screen.HOME) return this
+    val gutter = widePageGutter(unit)
+    return padding(start = tvRailWidth(unit) + gutter, end = gutter)
+}
 
 @Composable
 internal fun StudioExitDialog(onDismiss: () -> Unit, onExit: () -> Unit) {

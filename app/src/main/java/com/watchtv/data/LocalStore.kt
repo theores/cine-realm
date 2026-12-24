@@ -136,10 +136,13 @@ class LocalStore(context: Context) {
     private fun array(key: String): JSONArray = runCatching { JSONArray(prefs.getString(key, "[]")) }.getOrElse { JSONArray() }
     private fun key(scope: String, type: String) = "$type@$scope"
     fun cachedHome(scope: String, nowMs: Long = System.currentTimeMillis()): Home? {
-        pruneHomeCache(nowMs)
+        // Eviction runs on writes. Only parse the active account's home on startup.
         val cacheKey = key(scope, "home")
-        return runCatching { prefs.getString(cacheKey, null)?.let { RecordCodec.decodeHome(JSONObject(it)) } }
-            .getOrElse { prefs.edit().remove(cacheKey).apply(); null }
+        return runCatching {
+            val raw = prefs.getString(cacheKey, null) ?: return null
+            val json = validHome(raw, nowMs) ?: error("Invalid cached home")
+            RecordCodec.decodeHome(json)
+        }.getOrElse { prefs.edit().remove(cacheKey).apply(); null }
     }
     fun saveHome(scope: String, home: Home, nowMs: Long = System.currentTimeMillis()) {
         val cacheKey = key(scope, "home")
@@ -148,17 +151,20 @@ class LocalStore(context: Context) {
         else prefs.edit().remove(cacheKey).apply()
         pruneHomeCache(nowMs)
     }
+    private fun validHome(raw: String, nowMs: Long): JSONObject? {
+        if (raw.toByteArray(Charsets.UTF_8).size > HOME_CACHE_MAX_BYTES) return null
+        val json = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+        val savedAt = json.optLong("savedAt", -1)
+        return json.takeIf { it.optInt("version") == 1 && savedAt >= 0 && nowMs - savedAt in 0..HOME_CACHE_MAX_AGE }
+    }
     private fun pruneHomeCache(nowMs: Long) {
         val editor = prefs.edit()
         val retained = prefs.all.filterKeys { it.startsWith("home@") }.mapNotNull { (cacheKey, raw) ->
-            val value = raw as? String
-            val json = value?.let { runCatching { JSONObject(it) }.getOrNull() }
-            val savedAt = json?.optLong("savedAt", -1) ?: -1
-            if (value == null || value.toByteArray(Charsets.UTF_8).size > HOME_CACHE_MAX_BYTES ||
-                json?.optInt("version") != 1 || savedAt < 0 || nowMs - savedAt !in 0..HOME_CACHE_MAX_AGE) {
+            val json = (raw as? String)?.let { validHome(it, nowMs) }
+            if (json == null) {
                 editor.remove(cacheKey)
                 null
-            } else cacheKey to savedAt
+            } else cacheKey to json.getLong("savedAt")
         }.sortedByDescending { it.second }
         retained.drop(HOME_CACHE_MAX_ENTRIES).forEach { editor.remove(it.first) }
         editor.apply()

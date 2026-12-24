@@ -492,6 +492,10 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         val snapshot = if (cached != null) cached.await() else withContext(Dispatchers.IO) { store.cachedHome(current.config.scope) }
         val cachedHome = snapshot?.takeIf { it.banners.isNotEmpty() || it.shelves.any { shelf -> shelf.movies.isNotEmpty() } }
         val homeReady = kotlinx.coroutines.CompletableDeferred<Unit>()
+        if (cachedHome != null) {
+            // Decode the cached hero in parallel with composition, without waiting for the network.
+            viewModelScope.launch(Dispatchers.IO) { PosterRepository.prepareCachedHero(getApplication(), cachedHome) }
+        }
         if (cachedHome != null || openWhileLoading) {
             onReady()
             mutable.value = ready.copy(home = cachedHome ?: Home(), loadingHome = cachedHome == null, announcement = unreadAnnouncement(current))

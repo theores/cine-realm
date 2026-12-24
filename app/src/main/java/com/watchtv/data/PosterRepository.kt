@@ -18,6 +18,15 @@ enum class PosterSize(val width: Int, val height: Int) {
 }
 
 object PosterRepository {
+    suspend fun prepareCachedHero(context: Context, home: Home) {
+        val hero = home.banners.firstOrNull() ?: home.shelves.firstOrNull()?.movies?.firstOrNull() ?: return
+        val url = hero.backdrop.ifBlank { hero.picture }
+        if (url.isBlank()) return
+        val local = request(context, url, PosterSize.BACKDROP).newBuilder()
+            .networkCachePolicy(CachePolicy.DISABLED).build()
+        get(context).execute(local)
+    }
+
     @Volatile private var loader: ImageLoader? = null
     fun get(context: Context): ImageLoader = loader ?: synchronized(this) {
         loader ?: ImageLoader.Builder(context.applicationContext)

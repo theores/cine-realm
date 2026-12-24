@@ -641,8 +641,9 @@ internal fun PlaybackDrawerDialog(onDismiss: () -> Unit, modifier: Modifier = Mo
         snapshotFlow { visible.isIdle && !visible.currentState && !visible.targetState }.first { it }
         onClosed()
     }
-    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        KeepDialogImmersive(window, true)
         SideEffect { window?.setDimAmount(0f); window?.setWindowAnimations(0) }
         BoxWithConstraints(Modifier.fillMaxSize()) { PlaybackDrawer(visible, dismiss, modifier) { content(dismiss) } }
     }

@@ -33,34 +33,21 @@ internal fun LoginLanding(state: AppState, model: AppViewModel, first: FocusRequ
     val panel by model.accountPanel.collectAsStateWithLifecycle()
     fun manual() = model.showAccount(model.rememberedServer())
     var refresh by remember { mutableIntStateOf(0) }
-    Box(Modifier.fillMaxSize().background(Color(0xff0c1017)).windowInsetsPadding(WindowInsets.safeDrawing)
-        .padding(24.dp), contentAlignment = Alignment.Center) {
-        Row(Modifier.widthIn(max = 860.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center) {
-            if (tv) {
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("扫码登录电视", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
-                    TvLoginCode(active && panel == null, refresh, model::receiveLan)
-                    AccountAction("刷新二维码", plain = true) { refresh++ }
-                }
-                Spacer(Modifier.width(1.dp).height(274.dp).background(Color.White.copy(.12f)))
-            }
-            Box(Modifier.weight(1.1f).padding(horizontal = 22.dp), contentAlignment = Alignment.Center) {
-                Column(Modifier.widthIn(max = 350.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                    BrandSignature(44.dp)
-                    if (tv) {
-                        Text("手机与电视连接同一网络", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Medium)
-                        Text("用手机相机或${com.watchtv.BuildConfig.NAME}扫描左侧二维码，在手机上完成登录。二维码 3 分钟内有效。",
-                            color = StudioColors.Secondary, lineHeight = 22.sp, fontSize = 15.sp)
-                    }
-                    state.syncMessage?.let { Text(it, color = StudioColors.Orange) }
-                    AccountAction(if (model.rememberedServer().isEmpty()) "输入服务器地址" else "账号密码登录",
-                        Modifier.fillMaxWidth().focusRequester(first)) { manual() }
-                }
-            }
+    val scanner: @Composable () -> Unit = {
+        Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("扫码登录电视", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+            TvLoginCode(active && panel == null, refresh, model::receiveLan)
+            AccountAction("刷新二维码", plain = true) { refresh++ }
         }
+    }
+    AccessSurface("连接服务器", side = if (tv) scanner else null) {
+        if (tv && !LocalWideMode.current) scanner()
+        if (tv) Text("手机和电视连接同一网络后，用手机相机或映界扫码。二维码 3 分钟内有效。",
+            color = StudioColors.Secondary, lineHeight = 22.sp, fontSize = 15.sp)
+        state.syncMessage?.let { Text(it, color = StudioColors.Orange) }
+        AccountAction(if (model.rememberedServer().isEmpty()) "输入服务器地址" else "账号密码登录",
+            Modifier.fillMaxWidth().focusRequester(first)) { manual() }
     }
     LaunchedEffect(tv, panel) {
         if (tv && panel == null) { withFrameNanos { }; runCatching { first.requestFocus() } }

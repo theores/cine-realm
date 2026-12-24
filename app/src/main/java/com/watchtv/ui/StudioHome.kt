@@ -92,6 +92,7 @@ fun StudioHomeContent(state: AppState, wide: Boolean, onMovie: (Movie) -> Unit, 
     val cardReturnFocus = LocalTvCardReturnFocus.current
     val pageActive = LocalPageActive.current
     var lastFocusedCard by remember(state.server) { mutableStateOf<Pair<String, String>?>(null) }
+    val railSpace = LocalRailSpace.current
     val edgeEffect = if (wide) rememberOverscrollEffect() else null
     PageReselectEffect { animated -> if (animated) list.animateScrollToItem(0) else list.scrollToItem(0) }
     val scope = rememberCoroutineScope()
@@ -141,7 +142,7 @@ fun StudioHomeContent(state: AppState, wide: Boolean, onMovie: (Movie) -> Unit, 
                             moreRequested = false
                         }
                     }
-                    Column(Modifier.padding(start = widePageGutter(unit), end = widePageGutter(unit), top = (40 * unit).dp)) {
+                    Column(Modifier.padding(start = railSpace + widePageGutter(unit), end = widePageGutter(unit), top = (40 * unit).dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(shelf.title, Modifier.weight(1f), color = Color.White, fontSize = (36 * unit).sp, fontWeight = FontWeight.Bold)
                             if (category.isNotBlank()) FocusButton("查看全部",
@@ -190,22 +191,12 @@ fun StudioHomeContent(state: AppState, wide: Boolean, onMovie: (Movie) -> Unit, 
                     }
                 }
             }
-            if (state.loadingHome || state.homeError != null) item {
+            if (state.homeError != null) item {
                 Box(Modifier.fillParentMaxWidth().fillParentMaxHeight(.68f), contentAlignment = Alignment.Center) {
-                    if (state.loadingHome) {
-                        var slow by remember { mutableStateOf(false) }
-                        LaunchedEffect(Unit) { kotlinx.coroutines.delay(2500); slow = true }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            ActivitySpinner()
-                            if (slow) {
-                                Text("首页加载较慢，可先浏览片库", color = StudioColors.Secondary, fontSize = 14.sp)
-                                FocusButton("重新加载", onClick = onRefresh)
-                            }
-                        }
-                    } else StatusPanel("首页暂时无法加载", state.homeError.orEmpty(), "重试", onRefresh)
+                    StatusPanel("首页暂时无法加载", state.homeError.orEmpty(), "重试", onRefresh)
                 }
             }
-            else if (featured.isEmpty() && state.home.shelves.none { it.movies.isNotEmpty() } && !state.busy) item { PageEmptyState("home", "这里还没有影片", "暂无推荐内容", Modifier.fillParentMaxHeight(if (wide) 1f else .8f)) { FocusButton("刷新", onClick = onRefresh) } }
+            else if (!state.loadingHome && featured.isEmpty() && state.home.shelves.none { it.movies.isNotEmpty() } && !state.busy) item { PageEmptyState("home", "这里还没有影片", "暂无推荐内容", Modifier.fillParentMaxHeight(if (wide) 1f else .8f)) { FocusButton("刷新", onClick = onRefresh) } }
         }
     } }
     if (wide) body() else PullToRefreshBox(isRefreshing = state.busy, onRefresh = onRefresh) { body() }
@@ -390,13 +381,14 @@ private fun StudioTvHero(savedIds: Set<String>, featured: List<Movie>, active: B
             }) { change, amount -> change.consume(); drag += amount }
         }) {
         HomeBackground(backdrop, Modifier.fillMaxSize())
+        val railSpace = LocalRailSpace.current
         Box(Modifier.fillMaxSize().testTag("tv-hero-background-action").semantics { contentDescription = "查看${movie.name}详情" }
             .focusProperties { canFocus = !remote }
             .clickable(role = Role.Button) { onMovie(movie) })
         val infoHeight = (410 * heroScale).dp
         val infoTop = ((maxHeight - thumbnailsHeight - infoHeight) / 2).coerceAtLeast((96 * heroScale).dp)
-        Column(Modifier.align(Alignment.TopStart).padding(start = (48 * heroScale).dp, top = infoTop)
-            .fillMaxWidth(.7f)) {
+        Column(Modifier.align(Alignment.TopStart).padding(start = railSpace + (48 * heroScale).dp, top = infoTop)
+            .fillMaxWidth(.63f)) {
             if (movie.cardBadge.isNotBlank()) StudioBadge(movie.cardBadge, orange = true, fontSize = (18 * heroScale).toInt().coerceAtLeast(10))
             Text(movie.name, Modifier.padding(top = (16 * heroScale).dp, bottom = (16 * heroScale).dp),
                 fontSize = (64 * heroScale).sp, lineHeight = (72 * heroScale).sp, fontWeight = FontWeight.Black, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -434,7 +426,7 @@ private fun StudioTvHero(savedIds: Set<String>, featured: List<Movie>, active: B
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = 0f
         } }
         val defaultBringIntoView = LocalBringIntoViewSpec.current
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(thumbnailsHeight + (40 * heroScale).dp).clipToBounds()) {
+        Box(Modifier.align(Alignment.BottomCenter).padding(start = railSpace).fillMaxWidth().height(thumbnailsHeight + (40 * heroScale).dp).clipToBounds()) {
         CompositionLocalProvider(LocalBringIntoViewSpec provides if (remote) controlledBringIntoView else defaultBringIntoView) {
         LazyRow(Modifier.fillMaxSize()
             .testTag("tv-hero-thumbnails").onFocusChanged { focused = it.hasFocus }.onPreviewKeyEvent { event ->
@@ -495,12 +487,12 @@ internal fun HomeBackground(backdrop: HomeBackdrop, modifier: Modifier = Modifie
     Box(modifier.testTag("home-full-background")) {
         Crossfade(backdrop.movie, Modifier.fillMaxSize(), animationSpec = tween(280), label = "homeBackground") { movie ->
             StudioPoster(movie, Modifier.fillMaxSize(), true, PosterSize.BACKDROP,
-                onResult = { if (movie.id == backdrop.movie.id) backdrop.onResult(it) })
+                onResult = { if (movie.id == backdrop.movie.id) { backdrop.onResult(it) } })
         }
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = .72f), Color.Black.copy(alpha = .22f), Color.Transparent))))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to StudioColors.Television.copy(alpha = .8f),
             .25f to Color.Transparent, .65f to Color.Transparent, 1f to StudioColors.Television)))
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
-            0f to StudioColors.Television, .15f to Color.Transparent)))
+            0f to Color(0xc8080c16), .16f to Color(0x88080c16), .48f to Color(0x54080c16), .82f to Color.Transparent)))
     }
 }

@@ -1,7 +1,6 @@
 package com.watchtv.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.background
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.rememberScrollState
@@ -17,25 +16,23 @@ import androidx.compose.ui.unit.sp
 import com.watchtv.data.StartupStage
 
 @Composable
-fun StartupScreen(stage: StartupStage, error: String?, onRetry: () -> Unit, onSource: () -> Unit) {
+fun StartupScreen(stage: StartupStage, error: String?, onRetry: () -> Unit, onSource: () -> Unit, showBackdrop: Boolean = true) {
     if (error == null) {
         var slow by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { kotlinx.coroutines.delay(1800); slow = true }
-        Column(Modifier.fillMaxSize().background(StudioColors.Television).windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 18.dp).testTag("startup-connection")) {
-            Box(Modifier.height(64.dp), contentAlignment = Alignment.CenterStart) { BrandSignature(34.dp) }
-            Column(Modifier.fillMaxWidth().weight(1f).padding(bottom = 64.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                ActivitySpinner(Modifier.size(24.dp), color = StudioColors.Secondary)
-                if (slow) {
-                    Text(when (stage) {
-                        StartupStage.CATALOG, StartupStage.WARMING -> "正在加载首页"
-                        StartupStage.RETRYING -> "正在重新连接"
-                        else -> "连接站点所需时间较长"
-                    }, color = Muted, fontSize = 14.sp)
-                    FocusButton("重试", onClick = onRetry)
-                }
+        LaunchedEffect(Unit) { kotlinx.coroutines.delay(900); slow = true }
+        val config = androidx.compose.ui.platform.LocalConfiguration.current
+        val wide = config.screenWidthDp > config.screenHeightDp
+        Box(Modifier.fillMaxSize().then(if (showBackdrop) Modifier.brandBackdrop(wide, false) else Modifier).testTag("startup-connection"),
+            contentAlignment = Alignment.Center) {
+            if (slow) Column(Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                LinearProgressIndicator(Modifier.width(112.dp).height(3.dp), color = StudioColors.Blue)
+                Text(when (stage) {
+                    StartupStage.CATALOG, StartupStage.WARMING -> "正在加载首页"
+                    StartupStage.RETRYING -> "正在重新连接"
+                    else -> "连接站点所需时间较长"
+                }, color = Muted, fontSize = 14.sp)
+                FocusButton("重试", onClick = onRetry)
             }
         }
         return

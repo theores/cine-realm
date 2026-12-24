@@ -34,12 +34,24 @@ internal fun PackageManager.hasTelevisionFeature() =
     hasSystemFeature(PackageManager.FEATURE_LEANBACK) || hasSystemFeature(PackageManager.FEATURE_TELEVISION)
 
 class MainActivity : ComponentActivity() {
+    private var launch: LaunchFrame? = null
     private var tvFullscreenPlayback = false
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (launch?.covering == true) return true
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun onDestroy() {
+        launch?.dispose()
+        super.onDestroy()
+    }
     private var playbackBackKey = KeyEvent.KEYCODE_UNKNOWN
 
     // Android Activity dispatches TV back down/up here. Delegate all other keys to AndroidX.
     @android.annotation.SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (launch?.covering == true && event.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER) return true
         val code = event.keyCode
         if (playbackBackKey != KeyEvent.KEYCODE_UNKNOWN && code == playbackBackKey && event.action == KeyEvent.ACTION_UP) {
             playbackBackKey = KeyEvent.KEYCODE_UNKNOWN
@@ -62,6 +74,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setTheme(R.style.Theme_WatchTV)
+        val frame = LaunchFrame(window.decorView as android.view.ViewGroup)
+        launch = frame
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            splashScreen.setOnExitAnimationListener { splash ->
+                frame.attach(splash, splash.iconView) { splash.remove() }
+            }
+        }
         val transparent = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = transparent, navigationBarStyle = transparent)
         if (android.os.Build.VERSION.SDK_INT >= 29) {
@@ -96,6 +115,8 @@ class MainActivity : ComponentActivity() {
                     if (playbackVisible) window.attributes = window.attributes.apply { preferredRefreshRate = original }
                 }
             }
+            val panel by model.accountPanel.collectAsStateWithLifecycle()
+            SideEffect { frame.update(state, panel != null) }
             WatchTheme { WatchApp(state, model, isTv) }
         }
     }

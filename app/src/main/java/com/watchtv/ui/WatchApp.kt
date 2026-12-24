@@ -50,14 +50,28 @@ private data class PageTarget(val key: String, val screen: Screen, val backId: I
 fun WatchApp(state: AppState, model: AppViewModel, isTv: Boolean) {
     // Keep first paint independent of the playback, casting and navigation trees.
     val accountPanel by model.accountPanel.collectAsStateWithLifecycle()
-    if (state.screen == Screen.STARTUP && state.error == null && accountPanel == null) {
+    val restoring = state.screen == Screen.STARTUP && state.error == null && accountPanel == null
+    val waiting = state.screen == Screen.HOME && state.loadingHome && accountPanel == null &&
+        state.home.banners.isEmpty() && state.home.shelves.none { it.movies.isNotEmpty() }
+    val activity = androidx.activity.compose.LocalActivity.current
+    val config = androidx.compose.ui.platform.LocalConfiguration.current
+    val wide = config.screenWidthDp > config.screenHeightDp
+    if (restoring) DisposableEffect(wide) {
+        activity?.applySystemBars(wide)
+        onDispose { }
+    }
+    if (restoring) {
         StartupScreen(state.startupStage, null, model::retry, { model.navigate(Screen.SETUP) })
         return
     }
     if (state.screen == Screen.MINE || state.screen == Screen.PROFILE) {
         LaunchedEffect(model, state.viewer?.avatar, state.viewer?.id, state.screen) { model.loadProfileAvatar() }
     }
-    key(state.settingsRevision) { WatchSession(state, model, isTv) }
+    Box(Modifier.fillMaxSize()) {
+        key(state.settingsRevision) { WatchSession(state, model, isTv) }
+        if (waiting) StartupScreen(com.watchtv.data.StartupStage.CATALOG, null, model::refreshHome,
+            { model.navigate(Screen.SETUP) }, showBackdrop = false)
+    }
 }
 
 @Composable
@@ -399,7 +413,7 @@ private fun PageScaffold(state: AppState, model: AppViewModel, first: FocusReque
                                     }
                                 }
                             }.focusGroup()) {
-                            Box(Modifier.fillMaxSize().tvPagePadding(page == "HOME", LocalStudioScale.current)) {
+                            Box(Modifier.fillMaxSize().tvPagePadding(snapshot.screen, LocalStudioScale.current)) {
                                 renderContent(snapshot, active)
                             }
                         }

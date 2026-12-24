@@ -213,7 +213,7 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
     val focusGutter = posterFocusGutter()
     LazyVerticalGrid(if (wide) GridCells.Fixed(5) else GridCells.Fixed(3), Modifier.fillMaxSize().pageScroll().testTag("library-grid"), state = grid,
         contentPadding = PaddingValues(start = if (wide) focusGutter else 16.dp, end = if (wide) focusGutter else 16.dp,
-            top = if (wide) focusGutter else 10.dp, bottom = if (wide) focusGutter else 90.dp),
+            top = if (wide) (80 * unit).dp else 10.dp, bottom = if (wide) (36 * unit).dp else 90.dp),
         horizontalArrangement = Arrangement.spacedBy(if (wide) (36 * unit).dp else 10.dp), verticalArrangement = Arrangement.spacedBy(maxOf(10.dp, focusGutter))) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.fillMaxWidth().then(if (wide) Modifier.sheetSurface()
@@ -291,7 +291,7 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
     val topFade = if (wide) Modifier else Modifier.background(Brush.verticalGradient(
         listOf(Color(0xff1c2941), Color.Transparent), endY = with(androidx.compose.ui.platform.LocalDensity.current) { 240.dp.toPx() }))
     LazyColumn(Modifier.fillMaxSize().pageScroll().then(topFade),
-        state = profileList, contentPadding = if (wide) PaddingValues(bottom = 24.dp) else PaddingValues(top = 16.dp, bottom = 96.dp)) {
+        state = profileList, contentPadding = if (wide) PaddingValues(top = (80 * LocalStudioScale.current).dp, bottom = 24.dp) else PaddingValues(top = 16.dp, bottom = 96.dp)) {
         if (state.restoringViewer) item {
             Row(Modifier.fillMaxWidth().padding(horizontal = horizontal, vertical = 18.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -433,10 +433,10 @@ fun StudioHistoryContent(state: AppState, onMovie: (Movie) -> Unit, onClearHisto
             }
         }
         if (state.history.isEmpty()) {
-            if (headerInGrid) Box(Modifier.padding(horizontal = focusGutter)) { StudioSection(title) }
+            if (headerInGrid) Box(Modifier.padding(horizontal = focusGutter).padding(top = if (wide) (80 * LocalStudioScale.current).dp else 0.dp)) { StudioSection(title) }
             PageEmptyState("history", "暂无观看历史", "播放影片后，观看记录会出现在这里", Modifier.weight(1f).testTag("history-grid"))
         } else LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.weight(1f).fillMaxWidth().testTag("history-grid"), state = grid,
-            contentPadding = PaddingValues(focusGutter), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            contentPadding = if (wide) PaddingValues(start = focusGutter, end = focusGutter, top = (80 * LocalStudioScale.current).dp, bottom = 24.dp) else PaddingValues(focusGutter), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (headerInGrid) item(span = { GridItemSpan(maxLineSpan) }) {
                 StudioSection(title, if (state.history.isEmpty()) null else "清空", clear)
             }

@@ -218,6 +218,7 @@ internal fun AnimatedStudioDialog(onClose: () -> Unit, visible: Boolean = true, 
     LaunchedEffect(visible) { if (!visible) cancel() }
     Dialog(onDismissRequest = cancel, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        KeepDialogImmersive(window, LocalWideMode.current)
         SideEffect {
             window?.setWindowAnimations(0)
             window?.setDimAmount(0f)
@@ -354,6 +355,25 @@ private fun PreferenceSwitch(title: String, hint: String, checked: Boolean, onCh
             .background(androidx.compose.ui.graphics.lerp(StudioColors.Surface3, Mint, position))
             .border(1.dp, StudioColors.Hairline, RoundedCornerShape(15.dp)).padding(3.dp)) {
             Box(Modifier.offset(x = (18 * position).dp).size(24.dp).clip(RoundedCornerShape(12.dp)).background(Color.White))
+        }
+    }
+}
+
+@Composable
+internal fun KeepDialogImmersive(window: android.view.Window?, immersive: Boolean) {
+    DisposableEffect(window, immersive) {
+        if (window == null || !immersive) return@DisposableEffect onDispose { }
+        val decor = window.decorView
+        fun hideBars() {
+            val controller = androidx.core.view.WindowCompat.getInsetsController(window, decor)
+            controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        val listener = android.view.ViewTreeObserver.OnWindowFocusChangeListener { if (it) hideBars() }
+        decor.viewTreeObserver.addOnWindowFocusChangeListener(listener)
+        hideBars()
+        onDispose {
+            if (decor.viewTreeObserver.isAlive) decor.viewTreeObserver.removeOnWindowFocusChangeListener(listener)
         }
     }
 }

@@ -145,10 +145,11 @@ internal fun StudioTvSearchContent(state: AppState, onSearch: (String, String) -
     PageReselectEffect { animated -> if (animated) grid.animateScrollToItem(0) else grid.scrollToItem(0) }
     if (ready) AutoPageOnEnd(state, "${state.server}|search|$signature", grid, onMore)
     BoxWithConstraints(Modifier.fillMaxSize().testTag("tv-search-stage")) {
-        val verticalScale = maxHeight.value / 900f
+        val top = if (LocalRailSpace.current > 0.dp) (80 * LocalStudioScale.current).dp else 0.dp
+        val verticalScale = (maxHeight - top * 2).value.coerceAtLeast(1f) / 900f
         val unit = minOf(LocalStudioScale.current, if (tv) verticalScale else verticalScale.coerceAtLeast(.36f))
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy((40 * unit).dp)) {
-            Column(Modifier.width((520 * unit).dp).fillMaxHeight().testTag("tv-search-input").focusGroup(),
+            Column(Modifier.padding(vertical = top).width((520 * unit).dp).fillMaxHeight().testTag("tv-search-input").focusGroup(),
                 verticalArrangement = Arrangement.spacedBy((14 * unit).dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy((10 * unit).dp)) {
                     SearchPrototypeButton("全键盘", unit, Modifier.weight(1f).height((50 * unit).dp).semantics { selected = !t9 },
@@ -216,7 +217,7 @@ internal fun StudioTvSearchContent(state: AppState, onSearch: (String, String) -
                     Modifier.fillMaxWidth().testTag("tv-search-remote-hint").padding(vertical = 6.dp),
                     color = StudioColors.Tertiary, fontSize = (20 * unit).sp, lineHeight = (30 * unit).sp, textAlign = TextAlign.Center)
             }
-            Column(Modifier.weight(1f).fillMaxHeight().testTag("tv-search-body").focusRequester(rightFocus).focusGroup()) {
+            Column(Modifier.weight(1f).fillMaxHeight().padding(top = top).testTag("tv-search-body").focusRequester(rightFocus).focusGroup()) {
                 Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (results) "“$submitted” 搜索结果" else "热播推荐", Modifier.weight(1f), color = Color.White,
                         fontSize = (34 * unit).sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)

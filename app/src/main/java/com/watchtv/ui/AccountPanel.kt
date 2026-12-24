@@ -212,18 +212,51 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
             }) { client -> task { model.connectAccount(client) } }
         return
     }
+    if (signingIn && page in listOf(ViewerPage.SITE, ViewerPage.REGISTER)) {
+        val registering = page == ViewerPage.REGISTER
+        val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        val remote = LocalRemoteControls.current || LocalTvMode.current
+        LaunchedEffect(page) {
+            if (remote) { withFrameNanos { }; runCatching { first.requestFocus() } }
+        }
+        fun proceed() {
+            if (busy) return
+            keyboard?.hide()
+            if (registering) submit() else checkServer()
+        }
+        key(page) {
+            AccessSurface(if (registering) "注册账号" else "连接服务器",
+                back = if (registering || !entry) ::back else null,
+                switchSite = if (registering && model.boundOrigin == null) ({
+                    name = ""; email = ""; invite = ""; go(ViewerPage.SITE)
+                }) else null, busy = busy) {
+                if (!registering) {
+                    LoginField("服务器地址", "https://example.com", address, false, !busy, first,
+                        { address = it; message = null }, KeyboardType.Uri, true, ::proceed)
+                } else {
+                    LoginField("账号", "设置用户名", name, false, !busy, first, { name = it })
+                    LoginField("邮箱", "请输入邮箱", email, false, !busy, null, { email = it }, KeyboardType.Email)
+                    LoginField("密码", "设置密码", password, true, !busy, null, { password = it }, done = false)
+                    LoginField("确认密码", "再次输入密码", confirm, true, !busy, null, { confirm = it },
+                        done = mode != "invite", enter = if (mode == "invite") null else ::proceed)
+                    if (mode == "invite") LoginField("邀请码", "请输入邀请码", invite, false, !busy, null,
+                        { invite = it }, done = true, enter = ::proceed)
+                }
+                val label = if (!registering) "下一步" else if (mode == "approval") "提交注册申请" else "注册并登录"
+                AccountAction(label, Modifier.fillMaxWidth().padding(top = 6.dp),
+                    enabled = !busy && (!registering || site != null), loading = busy, click = ::proceed)
+                Box(Modifier.fillMaxWidth().heightIn(min = 22.dp), contentAlignment = Alignment.CenterStart) {
+                    message?.let { Text(it, color = StudioColors.Orange, fontSize = 14.sp, lineHeight = 20.sp) }
+                }
+            }
+        }
+        return
+    }
     val form: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().then(if (signingIn && LocalWideMode.current) Modifier else Modifier.fillMaxHeight())) {
             if (signingIn) Row(Modifier.fillMaxWidth().padding(top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                if (page != ViewerPage.SITE || state.configured || LocalTvMode.current)
-                    RoundControl("返回", "back", ::back)
-                Spacer(Modifier.weight(1f))
-                if (model.boundOrigin == null && (page == ViewerPage.LOGIN || page == ViewerPage.REGISTER))
-                    AccountAction("服务器地址", plain = true, enabled = !busy) {
-                        name = ""; email = ""; invite = ""
-                        go(ViewerPage.SITE)
-                    }
+                RoundControl("返回", "back", ::back)
             }
             if (busy && page in listOf(ViewerPage.DEVICES, ViewerPage.LIMIT)) ActivitySpinner()
             key(page) {
@@ -236,11 +269,8 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     val full = Modifier.fillMaxWidth()
                     if (signingIn) {
-                        if (!LocalWideMode.current) BrandMark(76.dp, Modifier.padding(bottom = 12.dp), com.watchtv.BuildConfig.NAME)
                         Text(page.title.replace("映界", com.watchtv.BuildConfig.NAME), color = Color.White, fontSize = if (LocalWideMode.current) 26.sp else 32.sp,
                             fontWeight = FontWeight.Bold, letterSpacing = (-.6).sp)
-                        if (page == ViewerPage.SITE) Text("填写服务器地址，连接你的片库。", color = Muted,
-                            fontSize = 15.sp, lineHeight = 21.sp)
                     }
                     if (page == ViewerPage.DEVICES || page == ViewerPage.LIMIT) {
                         message?.let { Text(it, color = StudioColors.Orange, fontSize = 14.sp) }
@@ -248,20 +278,7 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
                         message?.let { Text(it, color = StudioColors.Orange, fontSize = 14.sp, lineHeight = 20.sp) }
                     }
                     when (page) {
-                        ViewerPage.SITE -> {
-                            AccountInput("服务器地址", address, modifier = Modifier.focusRequester(first), keyboard = KeyboardType.Uri) { address = it }
-                            AccountAction("下一步", full.padding(top = 12.dp), enabled = !busy, loading = busy) { checkServer() }
-                        }
-                        ViewerPage.LOGIN -> Unit
-                        ViewerPage.REGISTER -> {
-                            AccountInput("账号", name, modifier = Modifier.focusRequester(first), hint = "设置用户名") { name = it }
-                            AccountInput("邮箱", email, keyboard = KeyboardType.Email) { email = it }
-                            AccountInput("密码", password, true) { password = it }
-                            AccountInput("确认密码", confirm, true) { confirm = it }
-                            if (mode == "invite") AccountInput("邀请码", invite) { invite = it }
-                            AccountAction(if (mode == "approval") "提交注册申请" else "注册并登录",
-                                full.padding(top = 12.dp), enabled = !busy && site != null, loading = busy) { submit() }
-                        }
+                        ViewerPage.SITE, ViewerPage.LOGIN, ViewerPage.REGISTER -> Unit
                         ViewerPage.EDIT, ViewerPage.PASSWORD -> {
                             val changePassword = page == ViewerPage.PASSWORD
                             val emailChanged = cleanEmail(email) != viewer?.email.orEmpty()

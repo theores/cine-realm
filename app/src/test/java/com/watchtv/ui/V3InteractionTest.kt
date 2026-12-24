@@ -1342,7 +1342,7 @@ class V3InteractionTest {
         compose.onNodeWithText("导演：导演乙", substring = true).assertExists()
         val background = compose.onNodeWithTag("home-full-background").fetchSemanticsNode().boundsInRoot
         val navigation = compose.onNodeWithTag("primary-navigation").fetchSemanticsNode().boundsInRoot
-        assertEquals(navigation.right, background.left, 1f)
+        assertEquals(navigation.left, background.left, 1f)
         val shell = compose.onNodeWithTag("wide-shell").fetchSemanticsNode().boundsInRoot
         assertEquals(shell.top, background.top, 1f)
         assertEquals(shell.right, background.right, 1f)

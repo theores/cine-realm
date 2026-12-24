@@ -108,7 +108,8 @@ internal fun StudioLiveContent(catalog: LiveCatalog,
     }
     val directory: @Composable () -> Unit = {
         LazyColumn(Modifier.fillMaxHeight().width(if (wide) (240 * unit).dp else 92.dp).testTag("live-directory")
-            .sheetSurface().padding(if (wide) (12 * unit).dp else 4.dp).onFocusChanged { directoryFocused = it.hasFocus }.focusGroup(), state = groupList,
+            .then(if (wide) Modifier else Modifier.sheetSurface().padding(4.dp)).onFocusChanged { directoryFocused = it.hasFocus }.focusGroup(), state = groupList,
+            contentPadding = if (wide) PaddingValues(top = (86 * unit).dp, bottom = (32 * unit).dp) else PaddingValues(0.dp),
             verticalArrangement = Arrangement.spacedBy(if (wide) (10 * unit).dp else 4.dp)) {
             items(groups, key = { it }) { group ->
                 val currentGroup by remember(group, selectedGroup) { derivedStateOf { selectedGroup.value == group } }
@@ -155,7 +156,7 @@ internal fun StudioLiveContent(catalog: LiveCatalog,
                 else LazyColumn(Modifier.weight(1f).fillMaxWidth()
                     .padding(horizontal = if (wide) 0.dp else 12.dp, vertical = if (wide) 0.dp else 10.dp)
                     .testTag(if (wide) "tv-live-channels" else "mobile-live-channels")
-                    .focusRequester(gridFocus).focusGroup(), state = grid, contentPadding = PaddingValues(if (wide) (6 * unit).dp else 0.dp),
+                    .focusRequester(gridFocus).focusGroup(), state = grid, contentPadding = if (wide) PaddingValues(top = (86 * unit).dp, bottom = (32 * unit).dp) else PaddingValues(0.dp),
                     verticalArrangement = Arrangement.spacedBy(if (wide) (24 * unit).dp else 8.dp)) {
                     items(rows, key = { (group, members) -> members.firstOrNull()?.id ?: "group:" + group },
                         contentType = { (_, members) -> members.isEmpty() }) { (group, members) ->
