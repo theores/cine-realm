@@ -365,8 +365,10 @@ private fun PageScaffold(state: AppState, model: AppViewModel, first: FocusReque
             (enter togetherWith exit).using(null)
         }, label = "primaryContent") { page ->
             DisposableEffect(page) { onDispose { snapshots.remove(page) } }
-            if (page == route) renderContent(state, true)
-            else snapshots[page]?.let { renderContent(it, false) }
+            // Keep the outgoing list in the same composition slot until its exit completes.
+            val active = page == route
+            val snapshot = if (active) state else snapshots[page]
+            if (snapshot != null) renderContent(snapshot, active)
         }
         else if (root && wide && remote) {
             val retained = remember(state.server, state.settingsRevision) { linkedMapOf<String, AppState>() }

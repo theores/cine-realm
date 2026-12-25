@@ -113,4 +113,30 @@ class TabMotionTest {
         bar.assertHeightIsEqualTo(66.dp)
         compose.onNodeWithText("首页").assertIsDisplayed()
     }
+
+    @Test fun scrolledHomeKeepsPositionDuringExit() = checkTabExit(Screen.HOME, "home-feed")
+    @Test fun scrolledLibraryKeepsPositionDuringExit() = checkTabExit(Screen.LIBRARY, "library-grid")
+
+    private fun checkTabExit(from: Screen, tag: String) {
+        val model = com.watchtv.AppViewModel(org.robolectric.RuntimeEnvironment.getApplication(), startOnCreate = false)
+        val movies = (1..60).map { com.watchtv.data.Movie("$it", "影片$it") }
+        val page = androidx.compose.runtime.mutableStateOf(com.watchtv.AppState(screen = from,
+            home = com.watchtv.data.Home(banners = movies.take(1), shelves = movies.chunked(6).mapIndexed { i, group ->
+                com.watchtv.data.Shelf("分组$i", group)
+            }), page = com.watchtv.data.MoviePage(movies = movies)))
+        compose.setContent { WatchTheme { WatchApp(page.value, model, false) } }
+        val feed = compose.onNodeWithTag(tag)
+        feed.performScrollToIndex(6)
+        fun offset() = feed.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange].value()
+        val before = offset()
+        org.junit.Assert.assertTrue(before > 0f)
+        compose.mainClock.autoAdvance = false
+        page.value = page.value.copy(screen = Screen.MINE)
+        repeat(7) {
+            compose.mainClock.advanceTimeByFrame()
+            org.junit.Assert.assertEquals("exit frame $it", before, offset(), .01f)
+        }
+        compose.mainClock.autoAdvance = true
+        feed.assertDoesNotExist()
+    }
 }
