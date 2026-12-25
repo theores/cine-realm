@@ -1,8 +1,6 @@
 package com.watchtv.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.rememberScrollState
@@ -31,25 +29,8 @@ internal fun UpdateDialog(updater: AppUpdates, allowDialog: Boolean = true) {
     val state = value ?: return
     if (state.hidden || state.step == Step.Checking) return
     if (state.step == Step.Current) {
-        var showing by remember { mutableStateOf(false) }
-        LaunchedEffect(state) {
-            showing = true
-            kotlinx.coroutines.delay(1800)
-            showing = false
-            kotlinx.coroutines.delay(200)
+        FeedbackPill("已是最新版本") {
             if (updater.state.value === state) updater.close()
-        }
-        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 16.dp),
-            contentAlignment = Alignment.TopCenter) {
-            androidx.compose.animation.AnimatedVisibility(showing,
-                enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { -it },
-                exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180))) {
-                Row(Modifier.background(Color(0xf52b2c31), CircleShape).padding(horizontal = 22.dp, vertical = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("✓", color = Mint, fontSize = 18.sp)
-                    Text("已是最新版本", color = Color.White, fontSize = 15.sp)
-                }
-            }
         }
         return
     }

@@ -282,6 +282,8 @@ private fun FilterRow(label: String, options: List<Pair<String, String>>, select
 @Composable
 fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: () -> Unit, onScan: () -> Unit = {},
     onRemoveFavorite: ((Movie) -> Unit)? = null, onAccount: (com.watchtv.Screen) -> Unit = {}, retry: () -> Unit = {}, login: () -> Unit = {}) {
+    val edits = rememberCardEdits(state)
+    val favorites = state.favorites.filterNot { it.id in edits.pending || it.id in state.removingFavorites }
     val updater = LocalUpdates.current
     var feedback by remember { mutableStateOf(false) }
     val wide = LocalWideMode.current
@@ -290,6 +292,7 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
     PageReselectEffect { animated -> if (animated) profileList.animateScrollToItem(0) else profileList.scrollToItem(0) }
     val topFade = if (wide) Modifier else Modifier.background(Brush.verticalGradient(
         listOf(Color(0xff1c2941), Color.Transparent), endY = with(androidx.compose.ui.platform.LocalDensity.current) { 240.dp.toPx() }))
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize().pageScroll().then(topFade),
         state = profileList, contentPadding = if (wide) PaddingValues(top = (80 * LocalStudioScale.current).dp, bottom = 24.dp) else PaddingValues(top = 16.dp, bottom = 96.dp)) {
         if (state.restoringViewer) item {
@@ -315,9 +318,11 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
             }
         }
         item { Box(Modifier.padding(horizontal = horizontal)) {
-            StudioSection(if (state.viewer == null && state.favorites.isNotEmpty()) "我的收藏 (${state.favorites.size}部)" else "我的收藏")
+            StudioSection(if (state.viewer == null && favorites.isNotEmpty()) "我的收藏 (${favorites.size}部)" else "我的收藏",
+                if (onRemoveFavorite != null && state.favorites.isNotEmpty()) (if (edits.editing) "完成" else "编辑") else null,
+                { edits.editing = !edits.editing })
         } }
-        if (state.favorites.isEmpty()) item {
+        if (favorites.isEmpty()) item {
             EmptyCollection(Modifier.padding(horizontal = horizontal)) { onAccount(com.watchtv.Screen.LIBRARY) }
         }
         else item {
@@ -325,11 +330,12 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
             val focusGutter = posterFocusGutter()
             LazyRow(Modifier.fillMaxWidth().testTag("favorites-rail"), contentPadding = PaddingValues(horizontal = horizontal, vertical = maxOf(6.dp, focusGutter)),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(state.favorites, key = { it.id }) { movie ->
+                items(favorites, key = { it.id }) { movie ->
                     val motion = if (LocalInteractionEffects.current) Modifier.animateItem() else Modifier
                     RemovableCard(movie, motion.width(if (wide) (260 * LocalStudioScale.current).dp else 132.dp),
-                        favorite = true, remove = onRemoveFavorite?.let { { it(movie) } }) { open ->
-                        MovieCard(movie, Modifier.fillMaxWidth(), onLongClick = open, onClick = { onMovie(movie) })
+                        favorite = true, edits = edits, remove = onRemoveFavorite?.let { { it(movie) } }, play = { onMovie(movie) }) { open, play ->
+                        MovieCard(if (edits.editing) movie.copy(score = "") else movie,
+                            Modifier.fillMaxWidth(), onLongClick = open, onClick = play)
                     }
                 }
             }
@@ -374,6 +380,8 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
             }
         }
     }
+    RemovalNotice(edits, favorite = true)
+    }
     if (feedback) StudioPopup("关于应用", { feedback = false }) {
         var licenses by remember { mutableStateOf(false) }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -415,6 +423,10 @@ private fun LicenseEntry(title: String, asset: String) {
 @Composable
 fun StudioHistoryContent(state: AppState, onMovie: (Movie) -> Unit, onClearHistory: () -> Unit,
     onRemoveHistory: (String) -> Unit = {}, onBack: (() -> Unit)? = null, backFocus: FocusRequester? = null) {
+    val edits = rememberCardEdits(state)
+    val history = state.history.filterNot { it.movie.id in edits.pending || it.movie.id in state.removingHistory }
+    val editLabel = if (edits.editing) "完成" else "编辑"
+    val toggle = { edits.editing = !edits.editing }
     var clearHistory by remember { mutableStateOf(false) }
     val grid = rememberLazyGridState()
     val latestRecordFocus = LocalPreferredContentFocus.current
@@ -425,27 +437,37 @@ fun StudioHistoryContent(state: AppState, onMovie: (Movie) -> Unit, onClearHisto
     val wide = LocalWideMode.current
     val focusGutter = if (wide) posterFocusGutter() else 16.dp
     val headerInGrid = wide || onBack == null
-    val title = (if (state.viewer == null) "最近观看" else "观看历史") + " (${state.history.size})"
+    val title = (if (state.viewer == null) "最近观看" else "观看历史") + " (${history.size})"
     val clear = { clearHistory = true }
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         if (!headerInGrid) {
             SecondaryPageHeader(title, onBack, backFocus) {
-                if (state.history.isNotEmpty()) FocusButton("清空", compact = true, onClick = clear)
+                if (state.history.isNotEmpty()) FocusButton(editLabel, compact = true, onClick = toggle)
+                if (history.isNotEmpty()) {
+                    Spacer(Modifier.width(10.dp))
+                    FocusButton("清空", compact = true, onClick = clear)
+                }
             }
         }
-        if (state.history.isEmpty()) {
+        if (history.isEmpty()) {
             if (headerInGrid) Box(Modifier.padding(horizontal = focusGutter).padding(top = if (wide) (80 * LocalStudioScale.current).dp else 0.dp)) { StudioSection(title) }
             PageEmptyState("history", "暂无观看历史", "播放影片后，观看记录会出现在这里", Modifier.weight(1f).testTag("history-grid"))
         } else LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.weight(1f).fillMaxWidth().testTag("history-grid"), state = grid,
             contentPadding = if (wide) PaddingValues(start = focusGutter, end = focusGutter, top = (80 * LocalStudioScale.current).dp, bottom = 24.dp) else PaddingValues(focusGutter), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (headerInGrid) item(span = { GridItemSpan(maxLineSpan) }) {
-                StudioSection(title, if (state.history.isEmpty()) null else "清空", clear)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    FocusButton(editLabel, compact = true, onClick = toggle)
+                    Spacer(Modifier.width(10.dp))
+                    FocusButton("清空", compact = true, onClick = clear)
+                }
             }
-            itemsIndexed(if (state.viewer == null) state.history.take(30) else state.history, key = { _, record -> record.movie.id }) { index, record ->
+            itemsIndexed(if (state.viewer == null) history.take(30) else history, key = { _, record -> record.movie.id }) { index, record ->
                 val requester = if (index == 0) latestRecordFocus else null
                 val restoresFocus by remember(record.movie.id, state.server) { derivedStateOf { lastFocusedRecord == record.movie.id } }
                 val motion = if (LocalInteractionEffects.current) Modifier.animateItem() else Modifier
-                HistoryCard(record, motion.fillMaxWidth(), { onMovie(record.movie) }, { onRemoveHistory(record.movie.id) },
+                HistoryCard(edits, record, motion.fillMaxWidth(), { onMovie(record.movie) }, { onRemoveHistory(record.movie.id) },
                     requester, returnFocus.takeIf { restoresFocus }) {
                     if (pageActive && returnFocus != null) lastFocusedRecord = record.movie.id
                 }
@@ -453,27 +475,29 @@ fun StudioHistoryContent(state: AppState, onMovie: (Movie) -> Unit, onClearHisto
 
         }
     }
+    RemovalNotice(edits, favorite = false)
+    }
     if (clearHistory && LocalPageActive.current) StudioPopup("清空观看历史？", { clearHistory = false }) { dismiss ->
         Text(if (state.viewer == null) "仅清除本地记录" else "将删除此账号在所有设备上的观看历史，无法撤销", color = Muted)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
             FocusButton("取消", onClick = { dismiss {} })
-            FocusButton("确认清空", onClick = { dismiss { onClearHistory() } })
+            FocusButton("确认清空", onClick = { dismiss { edits.undo(); edits.editing = false; onClearHistory() } })
         }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun HistoryCard(record: WatchRecord, modifier: Modifier, onClick: () -> Unit, onDelete: () -> Unit,
+private fun HistoryCard(edits: CardEdits, record: WatchRecord, modifier: Modifier, onClick: () -> Unit, onDelete: () -> Unit,
     requester: FocusRequester?, returnFocus: FocusRequester?, onFocused: () -> Unit) {
-    RemovableCard(record.movie, modifier, favorite = false, remove = onDelete) { open ->
+    RemovableCard(record.movie, modifier, favorite = false, edits = edits, remove = onDelete, play = onClick) { open, play ->
         val shape = posterCardShape
         Column(Modifier.pressMotion().then(rememberPageFocus("history:" + record.movie.id)).fillMaxWidth().testTag("history:${record.movie.id}")
             .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
             .then(if (returnFocus != null) Modifier.focusRequester(returnFocus) else Modifier)
             .onFocusChanged { if (it.isFocused) onFocused() }
             .clip(shape).background(Panel).border(.5.dp, StudioColors.Hairline, shape).tvRowFocus(shape)
-            .combinedClickable(onClick = onClick, onLongClick = open, onLongClickLabel = "删除观看记录")) {
+            .combinedClickable(onClick = play, onLongClick = open, onLongClickLabel = "删除观看记录")) {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
                 StudioPoster(record.movie, Modifier.fillMaxSize(), backdrop = true, size = PosterSize.WIDE_CARD)
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = .2f))) {
@@ -489,47 +513,71 @@ internal fun HistoryCard(record: WatchRecord, modifier: Modifier, onClick: () ->
     }
 }
 
+private class CardEdits {
+    var editing by mutableStateOf(false)
+    val pending = mutableStateMapOf<String, () -> Unit>()
+    fun undo() { pending.clear() }
+    fun commit() {
+        val actions = pending.values.toList()
+        pending.clear()
+        actions.forEach { it() }
+    }
+}
+
 @Composable
-private fun RemovableCard(movie: Movie, modifier: Modifier, favorite: Boolean, remove: (() -> Unit)?,
-    content: @Composable ((() -> Unit)?) -> Unit) {
-    var open by remember(movie.id) { mutableStateOf(false) }
-    Box(modifier) { content(if (remove == null) null else ({ open = true })) }
-    if (!open || remove == null || !LocalPageActive.current) return
-    val cancel = remember { FocusRequester() }
+private fun rememberCardEdits(state: AppState): CardEdits {
+    val edits = remember(state.server, state.viewer?.id) { CardEdits() }
+    val active = LocalPageActive.current
+    androidx.activity.compose.BackHandler(active && edits.editing) { edits.editing = false }
+    DisposableEffect(edits, active) {
+        onDispose {
+            if (active) {
+                edits.editing = false
+                edits.commit()
+            }
+        }
+    }
+    return edits
+}
+
+@Composable
+private fun RemovalNotice(edits: CardEdits, favorite: Boolean) {
+    val count = edits.pending.size
+    if (count == 0 || !LocalPageActive.current) return
+    key(count) {
+        val title = if (favorite) "已取消收藏" else "已删除观看记录"
+        FeedbackPill(if (count == 1) title else "$title · $count 项",
+            if (favorite) "favorite" else "trash", edits::undo, 4500L, edits::commit)
+    }
+}
+
+@Composable
+private fun RemovableCard(movie: Movie, modifier: Modifier, favorite: Boolean, edits: CardEdits,
+    remove: (() -> Unit)?, play: () -> Unit, content: @Composable ((() -> Unit)?, () -> Unit) -> Unit) {
     val remote = LocalTvMode.current || LocalRemoteControls.current
-    var confirmed by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(22.dp)
-    val title = if (favorite) "取消收藏" else "删除观看记录"
-    val tag = if (favorite) "favorite-remove:" else "history-delete-overlay:"
+    val editing = edits.editing && remove != null
     val removeLabel = if (favorite) "取消收藏 " + movie.name else "删除" + movie.name + "的观看记录"
-    AnimatedStudioDialog(onClose = {
-        open = false
-        if (confirmed) remove()
-    }, maxWidth = 420.dp, bottomSheet = !LocalWideMode.current && !remote) { dismiss ->
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().testTag(tag + movie.id),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.fillMaxWidth().sheetSurface(shape, raised = true),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(movie.name, Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
-                    color = StudioColors.Secondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Box(Modifier.fillMaxWidth().height(.5.dp).background(StudioColors.Hairline))
-                Row(Modifier.fillMaxWidth().padding(4.dp).height(50.dp).pressMotion().tvRowFocus()
-                    .semantics { contentDescription = removeLabel }
-                    .clickable(role = Role.Button) { dismiss { confirmed = true } },
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    NavIcon(if (favorite) "favorite" else "trash", StudioColors.Red, Modifier.size(19.dp))
-                    Text(title, color = StudioColors.Red, fontWeight = FontWeight.Medium, fontSize = 17.sp)
+    val delete: () -> Unit = { if (remove != null) edits.pending[movie.id] = remove }
+    Box(modifier) {
+        content(if (remove == null) null else ({ edits.editing = !edits.editing })) {
+            when {
+                !editing -> play()
+                remote -> delete()
+                else -> edits.editing = false
+            }
+        }
+        if (editing) {
+            val tag = if (favorite) "favorite-remove:" else "history-delete-overlay:"
+            Box(Modifier.align(Alignment.TopEnd).size(44.dp).testTag(tag + movie.id)
+                .tvRowFocus(RoundedCornerShape(50))
+                .semantics { contentDescription = removeLabel }
+                .clickable(role = Role.Button, onClick = delete), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(25.dp).background(Color(0xffff453a), androidx.compose.foundation.shape.CircleShape)
+                    .border(1.dp, Color.White.copy(.75f), androidx.compose.foundation.shape.CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(13.dp, 2.5.dp).background(Color.White, androidx.compose.foundation.shape.CircleShape))
                 }
             }
-            Box(Modifier.fillMaxWidth().sheetSurface(shape, raised = true).padding(4.dp).height(48.dp)
-                .focusRequester(cancel).pressMotion().tvRowFocus()
-                .semantics { contentDescription = if (favorite) "关闭取消收藏" else "取消删除" }
-                .clickable(role = Role.Button) { dismiss {} }, contentAlignment = Alignment.Center) {
-                Text("取消", color = StudioColors.Blue, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            }
-            if (remote) LaunchedEffect(Unit) { cancel.requestFocus() }
         }
     }
 }

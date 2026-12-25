@@ -23,7 +23,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -188,9 +187,9 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
             LaunchedEffect(castState.active, castState.connecting) {
                 if (castPicker && !castState.connecting && ((castState.active && !castOpenedActive) || (!castState.active && castOpenedActive))) castPicker = false
             }
-            val castContext = LocalContext.current
+            var castHint by remember { mutableStateOf<String?>(null) }
             LaunchedEffect(castState.error) {
-                castState.error?.takeIf { !castPicker && !castState.active }?.let { android.widget.Toast.makeText(castContext, it, android.widget.Toast.LENGTH_LONG).show() }
+                castHint = castState.error?.takeIf { !castPicker && !castState.active }
             }
             val snapshots = remember { mutableMapOf<String, AppState>() }
             CompositionLocalProvider(LocalCastControls provides castControls) {
@@ -248,6 +247,9 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
             val canNotify = accountPanel == null && !castPicker && !castRemotePage &&
                 state.screen in setOf(Screen.HOME, Screen.MINE, Screen.LIBRARY, Screen.LIVE) &&
                 (state.screen != Screen.HOME || announcement == null || dismissedNotice)
+            castHint?.let { message ->
+                key(message) { FeedbackPill(message, "info", duration = 3000L) { castHint = null } }
+            }
             UpdateDialog(updater, allowDialog = canNotify)
             val castLiveModel: LiveSourceViewModel = liveSourceModel()
             val siteFeed by model.siteChannels.collectAsStateWithLifecycle()
@@ -476,12 +478,18 @@ private fun AppContent(state: AppState, model: AppViewModel, first: FocusRequest
                 Screen.MINE -> {
                     val tv = LocalTvMode.current
                     StudioProfileContent(state, model::openMovie, { model.navigate(Screen.SETTINGS) },
-                        model::openScanner, model::removeFavoriteMovie, model::navigate, model::refreshAccount) {
+                        model::openScanner, { movie ->
+                            val current = model.state.value
+                            if (current.server == state.server && current.viewer?.id == state.viewer?.id) model.removeFavoriteMovie(movie)
+                        }, model::navigate, model::refreshAccount) {
                         if (tv && model.boundOrigin == null) model.navigate(Screen.SETUP) else model.showAccount()
                     }
                 }
                 Screen.PROFILE, Screen.PASSWORD, Screen.DEVICES -> AccountPage(state, model)
-                Screen.HISTORY -> StudioHistoryContent(state, model::openMovie, model::clearHistory, model::removeHistory,
+                Screen.HISTORY -> StudioHistoryContent(state, model::openMovie, model::clearHistory, { id ->
+                    val current = model.state.value
+                    if (current.server == state.server && current.viewer?.id == state.viewer?.id) model.removeHistory(id)
+                },
                     onBack = model::back, backFocus = first)
                 Screen.LIVE -> LiveScreen(model::playLive, { model.navigate(Screen.LIVE_SOURCES) }, model::previewLive,
                     if (liveSession != null) ({

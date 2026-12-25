@@ -115,7 +115,6 @@ class DesignSnapshotTest {
         if (playerPanel != null) compose.onNodeWithContentDescription(playerPanel).performClick()
         if (longPressTag != null) compose.onNodeWithTag(longPressTag).performTouchInput { longClick() }
         val captureTag = when {
-            longPressTag?.startsWith("history:") == true -> "history-delete-overlay:" + longPressTag.substringAfter(':')
             playerPanel?.startsWith("查看") == true -> "live-programme-dialog"
             else -> "design-root"
         }
@@ -278,8 +277,12 @@ class DesignSnapshotTest {
             StudioHistoryContent(state.copy(history = records), {}, {}) }
     }
     @Test fun mobileHistoryDeleteOverlay() = capture("mobile-history-delete", false, longPressTag = "history:detail") {
-        Column { Row(Modifier.height(48.dp)) { CircularBackButton({}); androidx.compose.material3.Text("观看历史") }
-            StudioHistoryContent(state.copy(history = detailState.history), {}, {}) }
+        StudioHistoryContent(state.copy(history = detailState.history), {}, {}, onBack = {})
+    }
+    @Test fun mobileFeedback() = capture("mobile-feedback", false) {
+        StudioProfileContent(state, {}, {}, onRemoveFavorite = {})
+        FeedbackPill("已是最新版本") {}
+        FeedbackPill("已取消收藏", "favorite", undo = {}) {}
     }
     @Test fun landscapeHistoryGrid() = capture("wide-history-grid", true) {
         val records = movies.take(12).mapIndexed { index, movie -> WatchRecord(movie, "a", index, (index + 1) * 120_000L, 2_700_000) }

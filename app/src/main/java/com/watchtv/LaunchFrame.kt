@@ -14,6 +14,8 @@ internal class LaunchFrame(private val decor: ViewGroup) : ViewTreeObserver.OnPr
     private var release: (() -> Unit)? = null
     var covering = false
         private set
+    private var wake: (() -> Unit)? = null
+    private var effects = true
     private var pending = true
     private var selectingDestination = true
     init {
@@ -21,11 +23,13 @@ internal class LaunchFrame(private val decor: ViewGroup) : ViewTreeObserver.OnPr
     }
 
     fun update(state: AppState, accountOpen: Boolean) {
-        if (disposed) return
+        if (disposed || finished) return
+        effects = state.interactionEffects
         val home = state.screen == Screen.HOME && !accountOpen && state.error == null && state.homeError == null
         selectingDestination = !accountOpen && state.screen == Screen.STARTUP && state.error == null
         pending = selectingDestination || (home && state.loadingHome && state.home.banners.isEmpty() &&
             state.home.shelves.none { it.movies.isNotEmpty() })
+        wake?.invoke()
     }
 
     override fun onPreDraw(): Boolean {
@@ -52,44 +56,51 @@ internal class LaunchFrame(private val decor: ViewGroup) : ViewTreeObserver.OnPr
     fun attach(cover: ViewGroup, icon: View?, remove: () -> Unit) {
         if (disposed || finished) { remove(); return }
         covering = true
-        var line: LaunchLine? = null
+        var dots: LaunchDots? = null
+        val start = firstDraw.takeIf { it >= 0 } ?: SystemClock.uptimeMillis()
+        val motion = effects && (android.os.Build.VERSION.SDK_INT < 26 ||
+            android.animation.ValueAnimator.areAnimatorsEnabled())
+        val reveal = Runnable {
+            if (finished || disposed || !pending || cover.width == 0 || cover.height == 0) return@Runnable
+            val dp = cover.resources.displayMetrics.density
+            val center = icon?.takeIf { it.height > 0 }?.let { it.top + it.height / 2 } ?: cover.height / 2
+            val y = (center + 84 * dp).toInt().coerceAtMost(cover.height - (18 * dp).toInt())
+            if (y < center + 62 * dp) return@Runnable
+            val x = cover.width / 2
+            dots = LaunchDots(cover.context, motion).also {
+                it.layout(x - (24 * dp).toInt(), y - (9 * dp).toInt(),
+                    x + (24 * dp).toInt(), y + (9 * dp).toInt())
+                cover.overlay.add(it)
+            }
+        }
+        val deadline = Runnable { wake?.invoke() }
         release = {
-            line?.let { cover.overlay.remove(it) }
+            wake = null
+            cover.removeCallbacks(reveal)
+            cover.removeCallbacks(deadline)
+            dots?.let { cover.overlay.remove(it) }
             covering = false
             remove()
         }
-        fun tick() {
-            if (disposed || finished) return
-            val now = SystemClock.uptimeMillis()
-            // The short artwork budget only applies after the home UI is usable.
-            // While routing, keep the original splash until a destination or error exists.
-            if (!pending || (!selectingDestination && now - firstDraw >= 950)) {
-                finished = true
-                cover.animate().alpha(0f).setDuration(125L).withEndAction {
-                    release?.invoke()
-                    release = null
-                }.start()
-                return
-            }
-            if (line == null && cover.width > 0 && cover.height > 0) {
-                val density = cover.resources.displayMetrics.density
-                val w = minOf((164 * density).toInt(), cover.width / 2)
-                val h = (5 * density).toInt().coerceAtLeast(3)
-                val x = (cover.width - w) / 2
-                val bottom = icon?.takeIf { it.height > 0 }?.bottom ?: (cover.height / 2 + 96 * density).toInt()
-                val top = minOf(bottom + (32 * density).toInt(), cover.height - 5 * h)
-                if (top < bottom + 2 * h) {
-                    cover.postOnAnimation { tick() }
-                    return
-                }
-                line = LaunchLine(cover.context).also {
-                    it.layout(x, top, x + w, top + h)
-                    cover.overlay.add(it)
-                }
-            }
-            cover.postOnAnimation { tick() }
+        fun finish() {
+            release?.invoke()
+            release = null
         }
-        tick()
+        // State changes wake the splash. No polling or minimum logo duration.
+        wake = {
+            if (!disposed && !finished && (!pending ||
+                    (!selectingDestination && SystemClock.uptimeMillis() - start >= 950))) {
+                finished = true
+                wake = null
+                if (motion) cover.animate().alpha(0f).setDuration(210)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator())
+                    .withEndAction { finish() }.start()
+                else finish()
+            }
+        }
+        cover.postDelayed(reveal, 240)
+        cover.postDelayed(deadline, (start + 950 - SystemClock.uptimeMillis()).coerceAtLeast(0))
+        wake?.invoke()
     }
 
     fun dispose() {
@@ -100,25 +111,22 @@ internal class LaunchFrame(private val decor: ViewGroup) : ViewTreeObserver.OnPr
     }
 }
 
-// Indeterminate: network transfer has no measurable percentage at this point.
-private class LaunchLine(context: android.content.Context) : View(context) {
+private class LaunchDots(context: android.content.Context, private val motion: Boolean) : View(context) {
     private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    private val began = SystemClock.uptimeMillis()
+    private val start = SystemClock.uptimeMillis()
+    private val colors = intArrayOf(0xff7adefa.toInt(), 0xff95b6ff.toInt(), 0xffb7a6f7.toInt())
 
     override fun onDraw(canvas: android.graphics.Canvas) {
-        val elapsed = SystemClock.uptimeMillis() - began
-        val opacity = (elapsed / 100f).coerceAtMost(1f)
-        val h = height.toFloat()
-        val w = width.toFloat()
-        paint.color = android.graphics.Color.WHITE
-        paint.alpha = (62 * opacity).toInt()
-        canvas.drawRoundRect(0f, 0f, w, h, h / 2, h / 2, paint)
-        val travel = (.5 - .5 * kotlin.math.cos(elapsed * Math.PI / 840)).toFloat()
-        val length = w * (.27f + .48f * travel * (1 - travel))
-        val left = travel * (w - length)
-        paint.color = 0xff79c6ff.toInt()
-        paint.alpha = (240 * opacity).toInt()
-        canvas.drawRoundRect(left, 0f, left + length, h, h / 2, h / 2, paint)
-        postInvalidateOnAnimation()
+        val elapsed = SystemClock.uptimeMillis() - start
+        val fade = if (motion) (elapsed / 170f).coerceIn(0f, 1f) else 1f
+        for (i in 0..2) {
+            val phase = (elapsed - i * 125L) * (2.0 * Math.PI / 1150)
+            val wave = if (motion) ((1 - kotlin.math.cos(phase)) * .5).toFloat() else .7f
+            paint.color = colors[i]
+            paint.alpha = ((82 + 163 * wave) * fade).toInt()
+            canvas.drawCircle(width * (i + 1) / 4f, height * (.55f - .12f * wave),
+                height * (.115f + .055f * wave), paint)
+        }
+        if (motion && isAttachedToWindow) postInvalidateOnAnimation()
     }
 }

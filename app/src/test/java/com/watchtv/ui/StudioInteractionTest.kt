@@ -160,13 +160,27 @@ class StudioInteractionTest {
                 onRemoveFavorite = { selected -> favorites = favorites.filterNot { it.id == selected.id } })
         } } }
         compose.onNodeWithText(movie.name).performTouchInput { longClick() }
-        compose.onNodeWithContentDescription("关闭取消收藏").performClick()
+        compose.onNodeWithText("完成").performClick()
         compose.waitForIdle()
         assertEquals(2, favorites.size)
-        compose.onNodeWithText(movie.name).performTouchInput { longClick() }
+        compose.onNodeWithText("编辑").performClick()
         compose.onNodeWithContentDescription("取消收藏 " + movie.name).performClick()
+        compose.onNodeWithText("撤销").performClick()
+        compose.onNodeWithText(movie.name).assertIsDisplayed()
+        compose.onNodeWithContentDescription("取消收藏 " + movie.name).performClick()
+        compose.onNodeWithText("撤销").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(5000)
         compose.waitForIdle()
         assertEquals(listOf("2"), favorites.map { it.id })
+    }
+
+    @Test fun historyStaysHiddenDuringSyncAndReturnsOnFailure() {
+        val record = WatchRecord(movie, "a", 0, 1000, 2000)
+        var state by androidx.compose.runtime.mutableStateOf(AppState(history = listOf(record), removingHistory = setOf(movie.id)))
+        compose.setContent { WatchTheme { StudioHistoryContent(state, {}, {}, {}) } }
+        compose.onNodeWithTag("history:1").assertDoesNotExist()
+        compose.runOnIdle { state = state.copy(removingHistory = emptySet(), syncMessage = "同步失败") }
+        compose.onNodeWithTag("history:1").assertIsDisplayed()
     }
 
     @Test fun historyGridLongPressDeletesOnlySelectedRecordWithoutPlaying() {
@@ -182,13 +196,16 @@ class StudioInteractionTest {
         compose.onNodeWithTag("history:1").performTouchInput { longClick() }
         compose.onNodeWithTag("history-delete-overlay:1").assertIsDisplayed()
         assertEquals(2, records.size)
-        compose.onNodeWithContentDescription("取消删除").performClick()
+        compose.onNodeWithText("完成").performClick()
         compose.onNodeWithTag("history-delete-overlay:1").assertDoesNotExist()
         assertEquals(2, records.size)
         compose.onNodeWithTag("history:1").performTouchInput { longClick() }
         compose.onNodeWithContentDescription("删除测试影片的观看记录").performClick()
+        compose.onNodeWithText("撤销").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(5000)
         compose.onNodeWithTag("history:1").assertDoesNotExist()
         compose.onNodeWithTag("history:2").assertExists()
+        assertEquals(listOf("2"), records.map { it.movie.id })
         assertEquals(0, played)
     }
     @Test fun profileDoesNotDisplayHistoryEvenWhenRecordsExist() {

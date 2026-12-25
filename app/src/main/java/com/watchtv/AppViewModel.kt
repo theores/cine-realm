@@ -56,6 +56,8 @@ data class AppState(
     val resumeMs: Long = 0,
     val favorites: List<Movie> = emptyList(),
     val history: List<WatchRecord> = emptyList(),
+    val removingFavorites: Set<String> = emptySet(),
+    val removingHistory: Set<String> = emptySet(),
     val autoNext: Boolean = true,
     val detailAutoPlay: Boolean = true,
     val autoPreferLine: Boolean = true,
@@ -288,8 +290,13 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         }
     }
 
-    private fun cloudAction(site: ViewerApi, action: suspend () -> Unit) {
+    private fun cloudAction(site: ViewerApi, removingFavorite: String? = null, removingRecord: String? = null,
+                            action: suspend () -> Unit) {
+        // Keep optimistic removals hidden while queued behind other account operations.
         viewModelScope.launch {
+            if (site !== cloud) return@launch
+            removingFavorite?.let { id -> mutable.update { it.copy(removingFavorites = it.removingFavorites + id) } }
+            removingRecord?.let { id -> mutable.update { it.copy(removingHistory = it.removingHistory + id) } }
             try {
                 cloudLock.withLock {
                     if (site !== cloud) return@launch
@@ -300,6 +307,11 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                 if (site !== cloud) return@launch
                 if (e is ViewerError && e.status == 401) signOut(true)
                 else mutable.update { it.copy(syncMessage = e.message ?: "同步失败，请重试") }
+            } finally {
+                if (site === cloud) {
+                    removingFavorite?.let { id -> mutable.update { it.copy(removingFavorites = it.removingFavorites - id) } }
+                    removingRecord?.let { id -> mutable.update { it.copy(removingHistory = it.removingHistory - id) } }
+                }
             }
         }
     }
@@ -369,20 +381,21 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         }
     }
 
-    private fun cloudFavorite(site: ViewerApi, movie: Movie, add: Boolean) = cloudAction(site) {
-        site.favorite(movie.id, add)
-        if (cloud === site) mutable.update { state ->
-            val others = state.favorites.filterNot { it.id == movie.id }
-            state.copy(favorites = if (add) listOf(movie) + others else others, syncMessage = null)
+    private fun cloudFavorite(site: ViewerApi, movie: Movie, add: Boolean) =
+        cloudAction(site, removingFavorite = if (add) null else movie.id) {
+            site.favorite(movie.id, add)
+            if (cloud === site) mutable.update { state ->
+                val others = state.favorites.filterNot { it.id == movie.id }
+                state.copy(favorites = if (add) listOf(movie) + others else others, syncMessage = null)
+            }
+            val cards = state.value.favorites
+            if (cloud === site) withContext(Dispatchers.IO) { siteCache.saveCards(site, cards) }
         }
-        val cards = state.value.favorites
-        if (cloud === site) withContext(Dispatchers.IO) { siteCache.saveCards(site, cards) }
-    }
 
     private fun deleteProgress(site: ViewerApi, id: String?) {
         pendingProgress?.cancel()
         flushProgress = null
-        cloudAction(site) {
+        cloudAction(site, removingRecord = id) {
             site.removeHistory(id)
             if (cloud === site) mutable.update { state ->
                 state.copy(history = state.history.filterNot { id == null || it.movie.id == id }, syncMessage = null)

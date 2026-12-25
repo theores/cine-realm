@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
 @Config(sdk = [33], qualifiers = "w400dp-h800dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LaunchFrameTest {
-    @Test fun pendingLaunchAddsOneLineBelowTheStationaryIconAndReleasesOnReady() {
+    @Test fun pendingLaunchShowsDotsOnlyAfterDelayAndReleasesOnReady() {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         val activity = controller.get()
         val cover = FrameLayout(activity)
@@ -50,7 +50,9 @@ class LaunchFrameTest {
         fun snapshot(): Bitmap = Bitmap.createBitmap(cover.width, cover.height, Bitmap.Config.ARGB_8888)
             .also { cover.draw(Canvas(it)) }
         val initial = snapshot()
-        advanceTo(220)
+        advanceTo(180)
+        assertTrue(initial.sameAs(snapshot()))
+        advanceTo(540)
         val slow = snapshot()
         assertFalse(initial.sameAs(slow))
         assertEquals(Color.WHITE, slow.getPixel(icon.left + 27, icon.top + 27))
@@ -58,8 +60,9 @@ class LaunchFrameTest {
         val pixels = IntArray(cover.width * cover.height)
         slow.getPixels(pixels, 0, cover.width, 0, 0, cover.width, cover.height)
         val blue = pixels.indices.filter { Color.blue(pixels[it]) > 130 && Color.red(pixels[it]) < 160 }
-        assertTrue("No line at ${elapsed()}, goneAt=$goneAt sdk=${android.os.Build.VERSION.SDK_INT}", blue.isNotEmpty())
-        assertTrue(blue.first() / cover.width >= icon.bottom + 30)
+        assertTrue("No dots at ${elapsed()}, goneAt=$goneAt sdk=${android.os.Build.VERSION.SDK_INT}", blue.isNotEmpty())
+        assertTrue(blue.first() / cover.width > icon.bottom - 27)
+        assertTrue(blue.size < 120)
         advanceTo(1400)
         assertFalse(slow.sameAs(snapshot()))
         assertTrue(frame.covering)
