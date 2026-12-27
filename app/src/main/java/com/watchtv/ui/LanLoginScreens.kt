@@ -1,5 +1,9 @@
 package com.watchtv.ui
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.*
@@ -93,13 +97,10 @@ private fun TvLoginCode(active: Boolean, refresh: Int, receive: (LanLogin) -> Un
             }
         }
     }
-    val bitmap = remember(ticket) { ticket?.let {
-        BarcodeEncoder().encodeBitmap(it.qr, BarcodeFormat.QR_CODE, 0, 0,
-            mapOf(EncodeHintType.MARGIN to 4)).asImageBitmap()
-    } }
+    val link = ticket?.qr
     Box(Modifier.size(228.dp).background(Color.White, RoundedCornerShape(16.dp)).padding(8.dp),
         contentAlignment = Alignment.Center) {
-        if (bitmap != null) Image(bitmap, "电视登录二维码", Modifier.fillMaxSize(), filterQuality = FilterQuality.None)
+        if (link != null) LoginQr(link, "电视登录二维码")
         else Text(status, color = Color.DarkGray)
     }
 }
@@ -126,13 +127,15 @@ internal fun rememberPairLogin(model: AppViewModel, config: ServerConfig?, signe
             val ticket = client.startPair()
             state.link = config.origin + "/cine-login.html#" + ticket.getString("id")
             var failures = 0
+            val deadline = android.os.SystemClock.elapsedRealtime() + 120_000L
             while (true) {
                 delay(1200)
                 owner.lifecycle.withStarted { }
+                if (android.os.SystemClock.elapsedRealtime() >= deadline) throw ViewerError(410, "二维码已过期，请刷新")
                 val approved = try {
                     client.pollPair(ticket).also { failures = 0 }
                 } catch (e: java.io.IOException) {
-                    if (e is ViewerError || ++failures >= 3) throw e
+                    if ((e is ViewerError && e.status < 500) || ++failures >= 3) throw e
                     continue
                 }
                 if (approved) {
@@ -151,26 +154,51 @@ internal fun rememberPairLogin(model: AppViewModel, config: ServerConfig?, signe
     return state
 }
 
+// ZXing centers complete modules with a four-module quiet zone. Render at
+// the final pixel size so neither density nor a fractional scale blurs edges.
+internal fun loginMatrix(link: String, pixels: Int) = com.google.zxing.qrcode.QRCodeWriter().encode(
+    link, BarcodeFormat.QR_CODE, pixels, pixels, mapOf(EncodeHintType.MARGIN to 4))
+
 @Composable
-internal fun PairLogin(state: PairLoginState) {
+internal fun LoginQr(link: String, label: String) {
+    Box(Modifier.fillMaxSize().semantics { contentDescription = label }.then(
+        Modifier.qrPixels(link)))
+}
+
+private fun Modifier.qrPixels(link: String) = this.then(Modifier.drawWithCache {
+    val side = size.minDimension.toInt().coerceAtLeast(1)
+    val matrix = loginMatrix(link, side)
+    val pixels = IntArray(matrix.width * matrix.height) { i ->
+        if (matrix[i % matrix.width, i / matrix.width]) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+    }
+    val image = android.graphics.Bitmap.createBitmap(pixels, matrix.width, matrix.height,
+        android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+    onDrawBehind {
+        drawImage(image, topLeft = androidx.compose.ui.geometry.Offset(
+            ((size.width - image.width) / 2).toInt().toFloat(), ((size.height - image.height) / 2).toInt().toFloat()))
+    }
+})
+
+@Composable
+internal fun PairLogin(state: PairLoginState, focus: FocusRequester? = null, account: FocusRequester? = null) {
     val link = state.link
     val error = state.error
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val panel = if (focus == null) Modifier else Modifier.focusRequester(focus)
+        .focusProperties { if (account != null) right = account }
+        .tvRowFocus(RoundedCornerShape(18.dp))
+        .clickable(onClickLabel = "刷新二维码") { state.refresh++ }.padding(10.dp)
+    Column(modifier = panel, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (LocalWideMode.current) Text("扫码登录", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         if (link.isNotEmpty()) {
-            val bitmap = remember(link) {
-                BarcodeEncoder().encodeBitmap(link, BarcodeFormat.QR_CODE, 0, 0,
-                    mapOf(EncodeHintType.MARGIN to 4)).asImageBitmap()
-            }
             Box(Modifier.weight(1f, fill = false).sizeIn(maxWidth = 220.dp, maxHeight = 220.dp).aspectRatio(1f)
                 .background(Color.White, RoundedCornerShape(12.dp)).padding(5.dp)) {
-                Image(bitmap, "扫码登录", Modifier.fillMaxSize(), filterQuality = FilterQuality.None)
+                LoginQr(link, "扫码登录")
             }
             Text("用映界扫一扫，或用手机相机扫码", color = Color.White, fontSize = 14.sp)
-            Text("在手机上确认登录  ·  2 分钟内有效", color = StudioColors.Secondary, fontSize = 12.sp)
+            Text(if (focus != null) "按确定刷新二维码  ·  向右输入账号" else "在手机上确认登录  ·  2 分钟内有效", color = StudioColors.Secondary, fontSize = 12.sp)
         } else if (error.isNotEmpty()) {
             Text(error, color = StudioColors.Secondary)
-            AccountAction("刷新二维码") { state.refresh++ }
+            if (focus == null) AccountAction("刷新二维码") { state.refresh++ } else Text("按确定刷新二维码")
         } else ActivitySpinner()
     }
 }

@@ -211,7 +211,7 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
                 }
             }) { client -> task {
                 // Poll has already consumed the one-time ticket and set the session cookies.
-                client.info()
+                client.completePair()
                 model.connectAccount(client)
             } }
         return

@@ -64,15 +64,17 @@ internal fun SignIn(model: AppViewModel, site: ViewerApi?, exit: Boolean, resolv
     val remote = LocalTvMode.current || LocalRemoteControls.current
     val keyboard = LocalSoftwareKeyboardController.current
     var scan by rememberSaveable { mutableStateOf(false) }
+    val qrFocus = remember { FocusRequester() }
     val account = remember { FocusRequester() }
     val pass = remember { FocusRequester() }
     val ready = site != null && !busy && !resolving
     val canSubmit = ready && user.isNotBlank() && password.isNotBlank()
     val login = { keyboard?.hide(); if (canSubmit) submit() }
     LaunchedEffect(remote, wide, scan, ready) {
-        if (remote && ready && (wide || !scan)) {
+        if (remote && ready && wide && bound) {
             withFrameNanos { }
-            runCatching { account.requestFocus() }
+            keyboard?.hide()
+            runCatching { qrFocus.requestFocus() }
         }
     }
     val pair = rememberPairLogin(model, site?.config?.takeIf { bound && ready && (wide || scan) }, paired)
@@ -82,7 +84,7 @@ internal fun SignIn(model: AppViewModel, site: ViewerApi?, exit: Boolean, resolv
                 ActivitySpinner()
                 Text("正在登录…", color = StudioColors.Secondary)
             }
-        } else if (ready) PairLogin(pair)
+        } else if (ready) PairLogin(pair, qrFocus.takeIf { remote && wide }, account)
         else if (!wide) {
             Text(notice ?: "暂时无法连接", color = StudioColors.Secondary)
             AccountAction("重新连接", click = retry)

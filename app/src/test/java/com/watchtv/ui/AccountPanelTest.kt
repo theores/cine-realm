@@ -23,6 +23,27 @@ class AccountPanelTest {
     @get:Rule val compose = createComposeRule()
     private val user = Viewer(7,"ada","Ada","a@example.org",false)
 
+    @Test fun loginCodeHasIntegerModulesQuietZoneAndDecodesAtTvSizes() {
+        val link = "https://example.org/cine-login.html#" + "0123456789ab".repeat(4)
+        val raw = loginMatrix(link, 0)
+        for (side in listOf(210, 315, 420, 630, 840)) {
+            val image = loginMatrix(link, side)
+            val scale = side / raw.width
+            val pad = (side - raw.width * scale) / 2
+            val pixels = IntArray(side * side) { i ->
+                val x = i % side
+                val y = i / side
+                val dark = image[x, y]
+                if (x < 4 * scale || y < 4 * scale || side - x <= 4 * scale || side - y <= 4 * scale) check(!dark)
+                if (dark) check(raw[(x - pad) / scale, (y - pad) / scale])
+                if (dark) -16777216 else -1
+            }
+            val source = com.google.zxing.RGBLuminanceSource(side, side, pixels)
+            val code = com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(source))
+            assertEquals(link, com.google.zxing.MultiFormatReader().decode(code).text)
+        }
+    }
+
     @Test fun avatarIsCroppedAndCompressedBeforeUpload() {
         val bitmap = android.graphics.Bitmap.createBitmap(900, 450, android.graphics.Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(android.graphics.Color.RED)

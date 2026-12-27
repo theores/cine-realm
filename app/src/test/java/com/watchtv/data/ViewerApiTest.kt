@@ -32,6 +32,42 @@ class ViewerApiTest {
             assertEquals("ecohub_auth_token=approved", server.takeRequest().getHeader("Cookie"))
         }
     }
+    @Test fun interruptedPairBodyCanStillCompleteWithIssuedCookie() = runBlocking {
+        MockWebServer().use { server ->
+            val device = server.site()
+            server.enqueue(MockResponse().setBody("{").addHeader("Set-Cookie", "ecohub_auth_token=issued; Path=/; HttpOnly"))
+            assertTrue(device.pollPair(JSONObject()))
+            server.enqueue(MockResponse().setResponseCode(503))
+            server.ok("""{"id":17,"userName":"viewer"}""")
+            device.completePair()
+            assertEquals(17L, device.viewer?.id)
+            assertEquals(3, server.requestCount)
+        }
+    }
+    @Test fun approvalWithoutSessionIsAnExplicitFailure() = runBlocking {
+        MockWebServer().use { server ->
+            server.ok("""{"approved":true}""")
+            assertTrue(runCatching { server.site().pollPair(JSONObject()) }.exceptionOrNull() is ViewerError)
+        }
+    }
+    @Test fun siteSchedulesUseExactKeysAndSeconds() = runBlocking {
+        MockWebServer().use { server ->
+            val api = server.site()
+            server.ok("""{"channels":[{"key":"CCTV2","name":"CCTV-2","tvgId":"CCTV-2","streams":[{"url":"https://example.org/tv"}]}]}""")
+            val channel = ChannelCodec.decode(ChannelCodec.encode(api.channels())).single()
+            assertEquals("CCTV2", channel.siteKey)
+            assertTrue(channel.epgUrls.single().endsWith("/hub/api/provide/live/epg.xml"))
+            server.ok("""{"CCTV2":{"current":{"start":100,"end":200,"title":"新闻"},"next":{"start":200,"end":300,"title":"专题"}}}""")
+            val now = api.nowPlaying(listOf(channel)).getValue(channel.id)
+            assertEquals("新闻", now.current(150000)?.title)
+            assertEquals("专题", now.next(150000)?.title)
+            server.ok("""{"key":"CCTV2","programs":[{"start":100,"end":200,"title":"新闻"}]}""")
+            assertEquals(100000L, api.dayGuide(channel).programmes.single().startMs)
+            server.takeRequest()
+            assertEquals("CCTV2", server.takeRequest().requestUrl?.queryParameter("keys"))
+            assertEquals("CCTV2", server.takeRequest().requestUrl?.queryParameter("key"))
+        }
+    }
     @Test fun registrationAndProfileUseTheSameMailboxFormat() = runBlocking {
         MockWebServer().use { server ->
             val site = server.site()

@@ -188,7 +188,7 @@ internal fun StudioLiveContent(catalog: LiveCatalog,
     }
     guideChannel?.takeIf { active }?.let { selectedGuide ->
         val channel = (channels.firstOrNull { it.id == selectedGuide.id } ?: selectedGuide).withGuide(LocalLiveGuide.current)
-        LiveGuideDialog(channel.name, channel.logos, channel.schedule, channel.epgHint) { guideChannel = null }
+        LiveGuideDialog(channel.name, channel.logos, channel.schedule, channel.epgHint, channel.id) { guideChannel = null }
     }
 }
 

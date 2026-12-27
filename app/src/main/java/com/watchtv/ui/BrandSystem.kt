@@ -28,7 +28,23 @@ internal fun Modifier.sheetSurface(shape: Shape = SheetShape, raised: Boolean = 
     clip(shape).background(if (raised) StudioColors.Surface3 else StudioColors.Surface)
         .border(.65.dp, Brush.verticalGradient(listOf(Color.White.copy(.15f), Color.White.copy(.05f))), shape)
 
-internal fun Modifier.brandBackdrop(wide: Boolean = false, vivid: Boolean = true) = drawWithCache {
+// Rasterize the static gradients once at low resolution. The TV GPU only
+// samples a single texture while the list, focus ring or backdrop moves.
+internal fun Modifier.tvGradient(paint: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit) = drawWithCache {
+    val pixels = IntSize(320, (320 * size.height / size.width.coerceAtLeast(1f)).toInt().coerceIn(1, 320))
+    val bitmap = ImageBitmap(pixels.width, pixels.height)
+    androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
+        this, layoutDirection, Canvas(bitmap), pixels.toSize(), paint)
+    bitmap.prepareToDraw()
+    onDrawBehind { drawImage(bitmap, dstSize = IntSize(size.width.toInt(), size.height.toInt())) }
+}
+
+internal fun Modifier.brandBackdrop(wide: Boolean = false, vivid: Boolean = true) = if (wide && !vivid) tvGradient { brandBrushes(size, true, false).forEach { drawRect(it) } } else drawWithCache {
+    val brushes = brandBrushes(size, wide, vivid)
+    onDrawBehind { brushes.forEach { drawRect(it) } }
+}
+
+private fun brandBrushes(size: androidx.compose.ui.geometry.Size, wide: Boolean, vivid: Boolean): List<Brush> {
     val anchor = if (wide) .24f else .5f
     val radius = size.minDimension * if (wide) .84f else .97f
     val base = Brush.verticalGradient(listOf(Color(0xff10131e), Color(0xff06070c), Color(0xff090a10)))
@@ -36,7 +52,7 @@ internal fun Modifier.brandBackdrop(wide: Boolean = false, vivid: Boolean = true
         Offset(size.width * (anchor - .22f), size.height * .09f), radius.coerceAtLeast(1f))
     val purple = Brush.radialGradient(listOf(Color(0xff9a48df).copy(if (vivid) .28f else .07f), Color.Transparent),
         Offset(size.width * (anchor + .24f), size.height * .24f), (radius * .84f).coerceAtLeast(1f))
-    onDrawBehind { drawRect(base); drawRect(cyan); drawRect(purple) }
+    return listOf(base, cyan, purple)
 }
 
 @Composable

@@ -535,7 +535,7 @@ fun StudioPlayerChrome(info: PlayInfo, position: Long, duration: Long, playing: 
     }
     guideChannel?.let { selected ->
         val channel = liveChannels.firstOrNull { it.id == selected.id } ?: selected
-        LiveGuideDialog(channel.name, channelLogos(channel, guideState), guideState.schedules[channel.id], guideState.hint(channel)) { guideChannel = null }
+        LiveGuideDialog(channel.name, channelLogos(channel, guideState), guideState.schedules[channel.id], guideState.hint(channel), channel.id) { guideChannel = null }
     }
 }
 

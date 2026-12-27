@@ -17,7 +17,7 @@ data class LiveSubscription(val id: String, val name: String, val url: String, v
 data class EpgChannelIdentity(val tvgId: String, val tvgName: String, val urls: List<String>)
 data class LiveChannel(val id: String, val name: String, val group: String, val logo: String, val urls: List<String>,
     val tvgId: String = "", val tvgName: String = "", val epgUrls: List<String> = emptyList(), val alternateLogos: List<String> = emptyList(),
-    val epgIdentities: List<EpgChannelIdentity> = emptyList()) {
+    val epgIdentities: List<EpgChannelIdentity> = emptyList(), val siteKey: String = "") {
     val logoCandidates: List<String> get() = (listOf(logo) + alternateLogos).filter(String::isNotBlank).distinct()
     val guideIdentities: List<EpgChannelIdentity> get() = epgIdentities.ifEmpty { listOf(EpgChannelIdentity(tvgId, tvgName, epgUrls)) }
     fun playInfo(): PlayInfo {
@@ -163,7 +163,7 @@ internal object ChannelCodec {
     fun encode(channels: List<LiveChannel>) = JSONArray(channels.map {
         JSONObject().put("id", it.id).put("name", it.name).put("group", it.group).put("logo", it.logo).put("urls", JSONArray(it.urls))
             .put("tvgId", it.tvgId).put("tvgName", it.tvgName).put("epgUrls", JSONArray(it.epgUrls)).put("alternateLogos", JSONArray(it.alternateLogos))
-            .put("epgIdentities", JSONArray(it.epgIdentities.map { identity -> JSONObject().put("tvgId", identity.tvgId)
+            .put("siteKey", it.siteKey).put("epgIdentities", JSONArray(it.epgIdentities.map { identity -> JSONObject().put("tvgId", identity.tvgId)
                 .put("tvgName", identity.tvgName).put("urls", JSONArray(identity.urls)) }))
     })
     fun decode(rows: JSONArray): List<LiveChannel> = EcoParser.objects(rows).mapNotNull { json -> runCatching {
@@ -175,7 +175,7 @@ internal object ChannelCodec {
                 val values = identity.optJSONArray("urls")
                 EpgChannelIdentity(identity.optString("tvgId"), identity.optString("tvgName"),
                     (0 until (values?.length() ?: 0)).map { values!!.optString(it) }.filter { it.toHttpUrlOrNull() != null })
-            })
+            }, json.optString("siteKey"))
             .takeIf { it.urls.isNotEmpty() }
     }.getOrNull() }
 }

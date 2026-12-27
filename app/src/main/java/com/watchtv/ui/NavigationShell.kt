@@ -189,7 +189,7 @@ fun TvShell(state: AppState, onNavigate: (Screen) -> Unit, onExit: () -> Unit,
         val unit = LocalStudioScale.current
         val railWidth = tvRailWidth(unit)
         val viewportHeight = maxHeight
-        Box(Modifier.fillMaxSize().brandBackdrop(wide = true, vivid = false)) {
+        Box(Modifier.fillMaxSize()) {
             Column(Modifier.zIndex(1f).width(railWidth).fillMaxHeight().testTag("primary-navigation")
                 .onFocusChanged { railFocused = it.hasFocus }.focusGroup()
                 .onPreviewKeyEvent {

@@ -78,7 +78,7 @@ class LiveMetadataTest {
         compose.setContent {
             input = LocalInputModeManager.current
             WatchTheme { CompositionLocalProvider(LocalTvMode provides true, LocalLiveGuide provides LiveGuideUiState(nowMs = now)) {
-                if (visible) LiveGuideDialog("频道甲", emptyList(), current, "", {})
+                if (visible) LiveGuideDialog("频道甲", emptyList(), current, "") {}
             } }
         }
         compose.runOnIdle { input.requestInputMode(InputMode.Keyboard); visible = true }

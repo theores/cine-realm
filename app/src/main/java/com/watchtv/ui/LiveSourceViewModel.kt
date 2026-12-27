@@ -57,6 +57,8 @@ class LiveSourceViewModel(application: Application) : AndroidViewModel(applicati
         if (site === next) return
         job?.cancel()
         guideJob?.cancel()
+        guideChannels = emptyList()
+        lastGuideRefresh = 0L
         site = next
         siteChannels = emptyList()
         checkedAt = 0L
@@ -67,7 +69,7 @@ class LiveSourceViewModel(application: Application) : AndroidViewModel(applicati
             val cached = withContext(Dispatchers.IO) { snapshots.channels(next, now) }
             if (site !== next) return@execute
             if (cached != null) {
-                checkedAt = cached.first
+                checkedAt = if (cached.second.any { it.siteKey.isBlank() }) 0L else cached.first
                 siteChannels = cached.second
                 reload()
             }
@@ -127,6 +129,13 @@ class LiveSourceViewModel(application: Application) : AndroidViewModel(applicati
         refreshGuides(force = false)
     }
     fun updateGuideClock() { mutable.update { it.copy(guideNowMs = System.currentTimeMillis()) } }
+    internal suspend fun dayGuide(id: String): ChannelSchedule? {
+        val owner = site ?: return null
+        val channel = siteChannels.find { it.id == id && it.siteKey.isNotBlank() } ?: return null
+        val result = owner.dayGuide(channel)
+        return result.takeIf { site === owner }
+    }
+
     fun refreshGuides(force: Boolean = true) {
         val channels = state.value.channels
         val today = java.util.Calendar.getInstance().let { it.get(java.util.Calendar.YEAR) * 366 + it.get(java.util.Calendar.DAY_OF_YEAR) }
@@ -142,8 +151,21 @@ class LiveSourceViewModel(application: Application) : AndroidViewModel(applicati
             mutable.update { it.copy(schedules = emptyMap(), epgBusy = false, epgFailed = false, epgIncomplete = false) }; return
         }
         mutable.update { it.copy(epgBusy = true, epgFailed = false) }
+        val owner = site
         guideJob = viewModelScope.launch {
             try {
+                if (owner != null) launch {
+                    for (chunk in channels.chunked(80)) {
+                        val live = try { owner.nowPlaying(chunk) }
+                        catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { continue }
+                        if (owner !== site || live.isEmpty()) continue
+                        val now = System.currentTimeMillis()
+                        mutable.update { old -> old.copy(schedules = old.schedules + live.mapValues { (id, fresh) ->
+                            mergeChannelSchedule(old.schedules[id], fresh, now)
+                        }, guideNowMs = now) }
+                    }
+                }
                 val guides = linkedMapOf<String, Result<EpgGuide>>()
                 channelFlow {
                     val limit = Semaphore(3)
@@ -166,11 +188,11 @@ class LiveSourceViewModel(application: Application) : AndroidViewModel(applicati
                         val schedule = matches.firstOrNull { it.today(now).isNotEmpty() } ?: matches.firstOrNull()
                         schedule?.let { channel.id to it }
                     }.toMap() }
-                    val existing = state.value.schedules
-                    val merged = withContext(Dispatchers.Default) {
-                        existing + schedules.mapValues { (id, schedule) -> mergeChannelSchedule(existing[id], schedule, now) }
-                    }
-                    mutable.update { it.copy(schedules = merged, guideNowMs = now,
+                    mutable.update {
+                        val merged = it.schedules + schedules.mapValues { (id, schedule) ->
+                            mergeChannelSchedule(it.schedules[id], schedule, now)
+                        }
+                        it.copy(schedules = merged, guideNowMs = now,
                         epgIncomplete = channels.any { channel -> channel.epgUrls.isNotEmpty() && schedules[channel.id]?.today(now).isNullOrEmpty() },
                         epgFailed = guides.values.any { guide -> guide.isFailure || guide.getOrNull()?.stale == true }) }
                 }

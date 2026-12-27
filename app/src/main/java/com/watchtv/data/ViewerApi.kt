@@ -79,7 +79,9 @@ internal class ViewerApi(val config: ServerConfig, saved: String = "", base: OkH
         if (deviceId.isNotBlank()) req.header("X-Device-Id", deviceId).header("Device-Id", deviceId)
         (viewer?.id ?: config.viewerId).takeIf { it > 0 }?.let { req.header("X-EcoHub-Account", it.toString()) }
         if (method != "GET") req.method(method, upload ?: json.toString().toRequestBody("application/json".toMediaType()))
-        client.newCall(req.build()).execute().use { response ->
+        val call = client.newCall(req.build())
+        if (path.startsWith("cine-login/") || path.startsWith("live/epg")) call.timeout().timeout(8, java.util.concurrent.TimeUnit.SECONDS)
+        call.execute().use { response ->
             val root = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
             val detail = root?.optJSONObject("data")
             if (!response.isSuccessful || root?.optInt("code", -1) != 0) {
@@ -104,8 +106,28 @@ internal class ViewerApi(val config: ServerConfig, saved: String = "", base: OkH
         return request("cine-login/start", "POST", JSONObject().put("clientDevice", device)) as JSONObject
     }
     suspend fun pollPair(ticket: JSONObject): Boolean {
-        val result = request("cine-login/poll", "POST", ticket) as JSONObject
-        return result.getBoolean("approved")
+        // A response body can be interrupted after OkHttp has received the one-use session cookie.
+        val approved = try {
+            (request("cine-login/poll", "POST", ticket) as JSONObject).getBoolean("approved")
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) {
+            if (!hasPairSession()) throw e
+            true
+        }
+        if (approved && !hasPairSession()) throw ViewerError(401, "未收到登录凭证，请刷新二维码")
+        return approved
+    }
+    private fun hasPairSession() = jar.loadForRequest(config.endpoint("account/info"))
+        .any { it.name == "ecohub_auth_token" && it.value.isNotBlank() }
+
+    suspend fun completePair() {
+        repeat(3) { attempt ->
+            try { info(); return }
+            catch (e: IOException) {
+                if (attempt == 2 || (e is ViewerError && e.status in 400..499)) throw e
+                kotlinx.coroutines.delay(500L * (attempt + 1))
+            }
+        }
     }
     suspend fun approvePair(id: String) {
         requireLoginTransport()
@@ -209,11 +231,40 @@ internal class ViewerApi(val config: ServerConfig, saved: String = "", base: OkH
                 if (urls.isEmpty()) continue
                 val id = LiveSourceParser.id(config.origin + "#" + row.getString("key"))
                 result.add(LiveChannel("site-$id", row.getString("name"), row.optString("groupName"),
-                    row.optString("logo"), urls, row.optString("tvgId")))
+                    row.optString("logo"), urls, row.optString("tvgId"), row.optString("tvgName"),
+                    epgUrls = listOf(config.endpoint("provide/live/epg.xml").toString()), siteKey = row.getString("key")))
             }
             page++
         } while (data.optBoolean("hasMore") && page <= 100)
         result.distinctBy { it.id }
+    }
+
+    private fun programme(row: JSONObject?): EpgProgramme? {
+        row ?: return null
+        val start = row.optLong("start")
+        val end = row.optLong("end")
+        val title = row.optString("title").trim()
+        if (start <= 0 || end <= start || title.isBlank()) return null
+        return EpgProgramme(start * 1000L, end * 1000L, title)
+    }
+
+    suspend fun nowPlaying(channels: List<LiveChannel>): Map<String, ChannelSchedule> {
+        val keys = channels.map { it.siteKey }.filter { it.isNotBlank() && ',' !in it }.distinct()
+        if (keys.isEmpty()) return emptyMap()
+        val data = request("live/epg/now", query = mapOf("keys" to keys.joinToString(","))) as JSONObject
+        return channels.mapNotNull { channel ->
+            val row = data.optJSONObject(channel.siteKey) ?: return@mapNotNull null
+            val items = listOfNotNull(programme(row.optJSONObject("current")), programme(row.optJSONObject("next")))
+            if (items.isEmpty()) null else channel.id to ChannelSchedule(listOf(channel.name), "", items)
+        }.toMap()
+    }
+
+    suspend fun dayGuide(channel: LiveChannel): ChannelSchedule {
+        require(channel.siteKey.isNotBlank())
+        val data = request("live/epg", query = mapOf("key" to channel.siteKey)) as JSONObject
+        require(data.getString("key") == channel.siteKey)
+        val items = data.getJSONArray("programs").rows().mapNotNull(::programme).sortedBy { it.startMs }
+        return ChannelSchedule(listOf(channel.name), "", items)
     }
 
     suspend fun library(): CloudLibrary {

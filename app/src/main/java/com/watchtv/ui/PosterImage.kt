@@ -77,12 +77,13 @@ fun PosterImage(
         return
     }
     val context = LocalContext.current
-    val request = remember(context, source, size) {
-        PosterRepository.request(context, source, size, crossfadeMillis = ArtworkFadeMillis, cacheUrl = posterUrl)
+    val tv = LocalTvMode.current || LocalRemoteControls.current
+    val request = remember(context, source, size, tv) {
+        PosterRepository.request(context, source, size, crossfadeMillis = if (tv) 0 else ArtworkFadeMillis, cacheUrl = posterUrl)
     }
     val started = remember(request) { SystemClock.elapsedRealtime() }
     var reported by remember(request) { mutableStateOf(false) }
-    Box(modifier.background(Panel)) {
+    Box(if (tv && status is AsyncImagePainter.State.Success) modifier else modifier.background(Panel)) {
         AsyncImage(model = request, imageLoader = PosterRepository.get(context), contentDescription = contentDescription,
             modifier = Modifier.fillMaxSize(), contentScale = contentScale, onState = {
                 status = it

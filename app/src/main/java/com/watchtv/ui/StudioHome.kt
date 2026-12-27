@@ -485,14 +485,22 @@ internal data class HomeBackdrop(val movie: Movie, val onResult: (Boolean) -> Un
 @Composable
 internal fun HomeBackground(backdrop: HomeBackdrop, modifier: Modifier = Modifier) {
     Box(modifier.testTag("home-full-background")) {
-        Crossfade(backdrop.movie, Modifier.fillMaxSize(), animationSpec = tween(280), label = "homeBackground") { movie ->
+        val remote = LocalTvMode.current || LocalRemoteControls.current
+        var shown by remember { mutableStateOf(backdrop.movie) }
+        LaunchedEffect(backdrop.movie) {
+            if (remote) kotlinx.coroutines.delay(120)
+            shown = backdrop.movie
+        }
+        Crossfade(if (remote) shown else backdrop.movie, Modifier.fillMaxSize(), animationSpec = tween(if (remote) 140 else 280), label = "homeBackground") { movie ->
             StudioPoster(movie, Modifier.fillMaxSize(), true, PosterSize.BACKDROP,
                 onResult = { if (movie.id == backdrop.movie.id) { backdrop.onResult(it) } })
         }
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = .72f), Color.Black.copy(alpha = .22f), Color.Transparent))))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to StudioColors.Television.copy(alpha = .8f),
-            .25f to Color.Transparent, .65f to Color.Transparent, 1f to StudioColors.Television)))
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
-            0f to Color(0xc8080c16), .16f to Color(0x88080c16), .48f to Color(0x54080c16), .82f to Color.Transparent)))
+        Box(Modifier.fillMaxSize().tvGradient {
+            drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = .72f), Color.Black.copy(alpha = .22f), Color.Transparent)))
+            drawRect(Brush.verticalGradient(0f to StudioColors.Television.copy(alpha = .8f),
+                .25f to Color.Transparent, .65f to Color.Transparent, 1f to StudioColors.Television))
+            drawRect(Brush.horizontalGradient(
+                0f to Color(0xc8080c16), .16f to Color(0x88080c16), .48f to Color(0x54080c16), .82f to Color.Transparent))
+        })
     }
 }

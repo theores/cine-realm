@@ -50,6 +50,7 @@ data class LiveGuideUiState(val schedules: Map<String, ChannelSchedule> = emptyM
         else -> "当前暂无节目"
     }
 }
+private val LocalDayGuide = compositionLocalOf<suspend (String) -> ChannelSchedule?> { { null } }
 val LocalLiveGuide = compositionLocalOf { LiveGuideUiState() }
 
 @Composable
@@ -61,7 +62,7 @@ fun LiveGuideScope(state: LiveState, model: LiveSourceViewModel, content: @Compo
             while (true) { model.updateGuideClock(); model.refreshGuides(force = false); delay(30_000) }
         }
     }
-    CompositionLocalProvider(LocalLiveGuide provides LiveGuideUiState(state.schedules, state.epgBusy, state.epgFailed,
+    CompositionLocalProvider(LocalDayGuide provides model::dayGuide, LocalLiveGuide provides LiveGuideUiState(state.schedules, state.epgBusy, state.epgFailed,
         state.guideNowMs) { model.refreshGuides() }, content = content)
 }
 
@@ -115,10 +116,20 @@ internal fun GuideButton(name: String, modifier: Modifier = Modifier, onClick: (
 }
 
 @Composable
-internal fun LiveGuideDialog(name: String, logos: List<String>, schedule: ChannelSchedule?, hint: String, onDismiss: () -> Unit) {
+internal fun LiveGuideDialog(name: String, logos: List<String>, schedule: ChannelSchedule?, hint: String, channelId: String = "", onDismiss: () -> Unit) {
     val guide = LocalLiveGuide.current
     val now = guide.nowMs.takeIf { it > 0 } ?: System.currentTimeMillis()
-    val programmes = remember(schedule, now / 60_000) { schedule?.today(now).orEmpty() }
+    val fetch = LocalDayGuide.current
+    var day by remember(channelId) { mutableStateOf<ChannelSchedule?>(null) }
+    var failed by remember(channelId) { mutableStateOf(false) }
+    LaunchedEffect(channelId) {
+        try { day = fetch(channelId) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { failed = true }
+    }
+    val programmes = remember(day, schedule, now / 60_000) {
+        day?.today(now).orEmpty().ifEmpty { schedule?.today(now).orEmpty() }
+    }
     val programmeKeys = remember(programmes) {
         val occurrences = mutableMapOf<Long, Int>()
         programmes.map { programme ->
@@ -149,7 +160,7 @@ internal fun LiveGuideDialog(name: String, logos: List<String>, schedule: Channe
                 }
                 PopupCloseButton(close)
             }
-            if (schedule?.stale == true || (guide.failed && schedule == null)) Text(
+            if (day == null && (schedule?.stale == true || ((guide.failed || failed) && schedule == null))) Text(
                 if (schedule != null) "节目单更新失败，正在显示缓存" else "节目单暂不可用",
                 Modifier.padding(top = 12.dp), color = StudioColors.Orange, fontSize = 11.sp)
             if (programmes.isEmpty()) Text(when { guide.loading -> "正在加载节目单…"; schedule != null -> "今日暂无节目单"; else -> hint.ifBlank { "今日暂无节目单" } }, Modifier.padding(vertical = 28.dp), color = Muted, fontSize = 13.sp)

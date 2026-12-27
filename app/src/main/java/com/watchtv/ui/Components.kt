@@ -278,6 +278,7 @@ fun MovieCard(movie: Movie, modifier: Modifier = Modifier, onFocused: (() -> Uni
     val visibleArea = remember { BringIntoViewRequester() }
     var focusSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     val shadowPixels = with(LocalDensity.current) { (14 * unit).dp.toPx() }
+    val legacyTv = remote && android.os.Build.VERSION.SDK_INT <= 28
     LaunchedEffect(focused, remote, height, unit) {
         if (focused && remote) {
             withFrameNanos { }
@@ -292,7 +293,7 @@ fun MovieCard(movie: Movie, modifier: Modifier = Modifier, onFocused: (() -> Uni
     val restoreFocus = rememberPageFocus("movie:" + movie.id)
     val focusEffect = if (remote) Modifier.zIndex(if (focused) 1f else 0f).graphicsLayer {
         scaleX = scale; scaleY = scale
-        shadowElevation = if (focused) (14 * unit).dp.toPx() else 0f
+        shadowElevation = if (focused && !legacyTv) shadowPixels else 0f
         ambientShadowColor = Mint.copy(alpha = .45f)
         spotShadowColor = Color.Black.copy(alpha = .75f)
         this.shape = shape
