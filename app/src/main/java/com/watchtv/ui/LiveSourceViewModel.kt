@@ -126,7 +126,7 @@ class LiveSourceViewModel(application: Application) : AndroidViewModel(applicati
                 schedules = if (channelIds == null) current.schedules else cached + current.schedules.filterKeys { it in channelIds },
                 sourceErrors = current.sourceErrors.filterKeys { it in sourceIds })
         }
-        refreshGuides(force = false)
+        // Cast discovery needs channels on startup. Only LiveGuideScope needs the guide.
     }
     fun updateGuideClock() { mutable.update { it.copy(guideNowMs = System.currentTimeMillis()) } }
     internal suspend fun dayGuide(id: String): ChannelSchedule? {

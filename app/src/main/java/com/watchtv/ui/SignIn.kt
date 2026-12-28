@@ -15,6 +15,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -24,17 +26,115 @@ import androidx.compose.ui.unit.sp
 import com.watchtv.AppViewModel
 import com.watchtv.data.ViewerApi
 
+private val SplitLogin = staticCompositionLocalOf { false }
+private val LoginAccent = Color(0xff71caff)
+
+@Composable
+private fun LandscapeLogin(back: (() -> Unit)?, resolving: Boolean, code: @Composable () -> Unit, fields: @Composable () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize().brandBackdrop(true).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        // Scale both halves together, independently of the soft keyboard.
+        val density = LocalDensity.current
+        val scale = minOf(maxWidth.value / 1040f, maxHeight.value / 548f).coerceAtLeast(.68f)
+        CompositionLocalProvider(LocalDensity provides Density(density.density * scale, density.fontScale), SplitLogin provides true) {
+            Box(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).heightIn(min = maxHeight / scale), contentAlignment = Alignment.Center) {
+                val heading = @Composable { title: String ->
+                    Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 34.sp)
+                    Spacer(Modifier.height(24.dp))
+                }
+                Row(Modifier.widthIn(max = 940.dp).fillMaxWidth().padding(vertical = 52.dp),
+                    horizontalArrangement = Arrangement.Center) {
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        heading("扫码登录")
+                        if (resolving) Box(Modifier.size(292.dp), contentAlignment = Alignment.Center) { ActivitySpinner() }
+                        else code()
+                    }
+                    Spacer(Modifier.width(1.dp).height(400.dp).background(Brush.verticalGradient(listOf(
+                        Color.Transparent, Color.White.copy(.16f), Color.White.copy(.16f), Color.Transparent))))
+                    Column(Modifier.weight(1f).padding(horizontal = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        heading("账号登录")
+                        if (!resolving) fields()
+                    }
+                }
+            }
+            if (back != null) Box(Modifier.padding(start = 24.dp, top = 16.dp)) { RoundControl("返回", "back", back) }
+        }
+    }
+}
+
+@Composable
+private fun WidePairLogin(state: PairLoginState, focus: FocusRequester, account: FocusRequester, ready: Boolean, busy: Boolean) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(24.dp)
+    val link = state.link
+    val error = state.error
+    val remote = LocalTvMode.current || LocalRemoteControls.current
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(292.dp).focusRequester(focus).focusProperties { right = account }
+            .onFocusChanged { focused = it.isFocused }
+            .border(3.dp, if (focused) LoginAccent else Color.Transparent, shape)
+            .padding(7.dp).clip(RoundedCornerShape(17.dp)).background(Color.White)
+            .clickable(enabled = ready, role = Role.Button, onClickLabel = "刷新二维码") { state.refresh++ }
+            .padding(4.dp), contentAlignment = Alignment.Center) {
+            when {
+                busy || ready && link.isEmpty() && error.isEmpty() -> ActivitySpinner()
+                !ready -> NavIcon("scan", Color(0xff526780), Modifier.size(54.dp))
+                error.isNotEmpty() -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    NavIcon("refresh", Color(0xff126ab4), Modifier.size(38.dp))
+                    Text("刷新二维码", color = Color(0xff126ab4), modifier = Modifier.padding(top = 12.dp))
+                }
+                else -> LoginQr(link, "扫码登录")
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(when {
+            busy -> "正在登录…"
+            !ready -> "请重新连接后扫码"
+            error.isNotEmpty() -> error
+            else -> "用手机相机或映界扫一扫"
+        }, color = Color.White, fontSize = 17.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        if (ready) Text(if (remote) "按确定键刷新  ·  按右键输入账号" else "在手机上确认登录  ·  点击二维码刷新",
+            Modifier.padding(top = 6.dp), color = if (focused) LoginAccent else StudioColors.Secondary, fontSize = 14.sp)
+    }
+}
+
+@Composable
+private fun LoginAction(label: String, enabled: Boolean, loading: Boolean, plain: Boolean = false, click: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(if (plain) 12.dp else 16.dp)
+    val fill = when {
+        focused -> Color.White
+        plain -> Color.Transparent
+        enabled || loading -> Color(0xff1689ef)
+        else -> Color(0xff243c59)
+    }
+    val ink = when {
+        focused -> Color(0xff0a203b)
+        !enabled && !loading -> Color(0xff9fb4cb)
+        plain -> LoginAccent
+        else -> Color.White
+    }
+    Box((if (plain) Modifier else Modifier.fillMaxWidth()).heightIn(min = if (plain) 44.dp else 58.dp)
+        .onFocusChanged { focused = it.isFocused }.clip(shape).background(fill)
+        .clickable(enabled = enabled, role = Role.Button, onClick = click).padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center) {
+        if (loading) ActivitySpinner(Modifier.size(22.dp))
+        else Text(label, color = ink, fontSize = if (plain) 16.sp else 19.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
 @Composable
 internal fun LoginField(label: String, hint: String, value: String, secret: Boolean, enabled: Boolean,
                        focus: FocusRequester?, change: (String) -> Unit, keyboard: KeyboardType = KeyboardType.Text,
                        done: Boolean = secret, enter: (() -> Unit)? = null) {
     var show by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
+    val split = SplitLogin.current
     val shape = RoundedCornerShape(14.dp)
     BasicTextField(value, { change(it.take(512)) }, enabled = enabled, singleLine = true,
         modifier = Modifier.fillMaxWidth().then(if (focus == null) Modifier else Modifier.focusRequester(focus)).remoteInputNavigation()
-            .onFocusChanged { focused = it.isFocused }.clip(shape).background(Color.White.copy(.065f))
-            .border(1.dp, if (focused) StudioColors.Blue else Color.White.copy(.09f), shape),
+            .onFocusChanged { focused = it.isFocused }.clip(shape)
+            .background(if (split && focused) LoginAccent.copy(.14f) else Color.White.copy(.065f))
+            .border(if (split && focused) 2.dp else 1.dp, if (focused) LoginAccent else Color.White.copy(.09f), shape),
         textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
         cursorBrush = SolidColor(StudioColors.Blue),
         visualTransformation = if (secret && !show) PasswordVisualTransformation() else VisualTransformation.None,
@@ -42,13 +142,18 @@ internal fun LoginField(label: String, hint: String, value: String, secret: Bool
             imeAction = if (done) ImeAction.Done else ImeAction.Next),
         keyboardActions = if (enter == null) KeyboardActions.Default else KeyboardActions(onNext = { enter() }, onDone = { enter() }),
         decorationBox = { input ->
-            Row(Modifier.heightIn(min = if (LocalWideMode.current) 46.dp else 54.dp).padding(horizontal = 15.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(label, color = Color.White, fontSize = 15.sp, modifier = Modifier.width(if (label.length == 5) 90.dp else 74.dp))
+            Row(Modifier.heightIn(min = if (split) 62.dp else if (LocalWideMode.current) 46.dp else 54.dp).padding(horizontal = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (split) {
+                    NavIcon(if (secret) "lock" else "profile", if (focused) LoginAccent else StudioColors.Secondary,
+                        Modifier.size(22.dp).semantics { contentDescription = label })
+                    Spacer(Modifier.width(14.dp))
+                } else Text(label, color = Color.White, fontSize = 15.sp, modifier = Modifier.width(if (label.length == 5) 90.dp else 74.dp))
                 Box(Modifier.weight(1f)) {
                     if (value.isEmpty()) Text(hint, color = Color(0xff989eaa), fontSize = 15.sp, maxLines = 1)
                     input()
                 }
-                if (secret) Text(if (show) "隐藏" else "显示", color = Color(0xff8fc4ff), fontSize = 14.sp,
+                if (secret && split) LoginAction(if (show) "隐藏" else "显示", enabled, false, true) { show = !show }
+                else if (secret) Text(if (show) "隐藏" else "显示", color = Color(0xff8fc4ff), fontSize = 14.sp,
                     modifier = Modifier.tvRowFocus().clickable(role = Role.Button) { show = !show }.padding(10.dp))
             }
         })
@@ -78,6 +183,26 @@ internal fun SignIn(model: AppViewModel, site: ViewerApi?, exit: Boolean, resolv
         }
     }
     val pair = rememberPairLogin(model, site?.config?.takeIf { bound && ready && (wide || scan) }, paired)
+    if (wide && bound) {
+        LandscapeLogin(if (exit) null else back, resolving, code = {
+            WidePairLogin(pair, qrFocus, account, ready, busy)
+        }) {
+            Column(Modifier.fillMaxWidth().padding(top = 10.dp).focusProperties { if (ready) left = qrFocus },
+                verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                LoginField("账号", "用户名或邮箱", user, false, ready, account, setUser) { pass.requestFocus() }
+                LoginField("密码", "请输入密码", password, true, ready, pass, setPassword, enter = login)
+                if (!notice.isNullOrBlank()) Text(notice, color = StudioColors.Orange, fontSize = 15.sp)
+                Spacer(Modifier.height(2.dp))
+                if (site == null && !busy) LoginAction("重新连接", true, false, click = retry)
+                else LoginAction("登录", canSubmit, busy && !guestBusy, click = login)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    if (register != null) LoginAction("注册新账号", ready, false, true, register)
+                    if (guest != null) LoginAction("游客访问", ready, guestBusy, true, guest)
+                }
+            }
+        }
+        return
+    }
     val code: @Composable () -> Unit = {
         if (busy) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {

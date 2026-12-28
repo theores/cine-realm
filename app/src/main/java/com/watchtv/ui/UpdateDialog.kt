@@ -39,7 +39,7 @@ internal fun UpdateDialog(updater: AppUpdates, allowDialog: Boolean = true) {
     val context = LocalContext.current
     val autoInstall by updater.autoInstall.collectAsState()
     LaunchedEffect(state.step, autoInstall) {
-        if (autoInstall && state.step == Step.Ready && state.justDownloaded) updater.install(context, requireNotNull(release))
+        if (autoInstall && state.step == Step.Ready && state.justDownloaded) updater.install(context, requireNotNull(release), automatic = true)
     }
     val title = when (state.step) {
         Step.Checking, Step.Current -> return
@@ -59,7 +59,7 @@ internal fun UpdateDialog(updater: AppUpdates, allowDialog: Boolean = true) {
             val details = when (state.step) {
                 Step.Downloading -> "${state.progress}%"
                 Step.Permission -> "请允许来自此应用的安装请求，然后返回继续安装。"
-                Step.Ready -> "已验证安装包和签名。"
+                Step.Ready -> state.message.ifBlank { "已验证安装包和签名。" }
                 else -> state.message
             }
             val notes = remember(release) {

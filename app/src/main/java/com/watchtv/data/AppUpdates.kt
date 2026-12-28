@@ -1,6 +1,7 @@
 package com.watchtv.data
 
 import android.app.Application
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -58,6 +59,21 @@ internal fun siteRelease(json: JSONObject, origin: String, installed: Int): Rele
 }
 
 internal enum class Step { Checking, Current, Failed, Available, Downloading, Ready, Permission }
+
+internal enum class InstallRoute { SETTINGS, CONFIRM, INSTALL }
+
+internal fun requestInstallPermission(context: Context, automatic: Boolean): InstallRoute {
+    if (Build.VERSION.SDK_INT < 26 || context.packageManager.canRequestPackageInstalls()) return InstallRoute.INSTALL
+    val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    return try {
+        context.startActivity(intent)
+        InstallRoute.SETTINGS
+    } catch (_: ActivityNotFoundException) {
+        // Some TV firmware has an installer but no per-source settings activity.
+        if (automatic) InstallRoute.CONFIRM else InstallRoute.INSTALL
+    }
+}
 internal data class UpdateState(val step: Step, val release: Release? = null, val progress: Int = 0,
     val message: String = "", val hidden: Boolean = false, val justDownloaded: Boolean = false)
 
@@ -244,24 +260,42 @@ internal class AppUpdates @JvmOverloads constructor(app: Application,
         return file
     }
 
-    fun install(context: Context, release: Release) {
+    fun install(context: Context, release: Release, automatic: Boolean = false) {
         if (installing?.isActive == true || state.value?.release != release ||
             state.value?.step !in setOf(Step.Ready, Step.Permission)) return
         installing = viewModelScope.launch {
+            val apk = try {
+                withContext(Dispatchers.IO) { verifyForInstall(release) }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                state.value = UpdateState(Step.Failed, release, message = "安装包复验失败，请重新检查更新。")
+                return@launch
+            }
+            if (state.value?.release != release || state.value?.hidden == true) return@launch
             try {
-                if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
-                    state.value = UpdateState(Step.Permission, release)
-                    context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName)))
-                    return@launch
+                when (requestInstallPermission(context, automatic)) {
+                    InstallRoute.SETTINGS -> {
+                        state.value = UpdateState(Step.Permission, release)
+                        return@launch
+                    }
+                    InstallRoute.CONFIRM -> {
+                        state.value = UpdateState(Step.Ready, release, message = "此设备可能直接安装并重启映界，请确认后再安装。")
+                        return@launch
+                    }
+                    InstallRoute.INSTALL -> Unit
                 }
-                val apk = withContext(Dispatchers.IO) { verifyForInstall(release) }
                 val uri = FileProvider.getUriForFile(context, context.packageName + ".updates", apk)
                 context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
                 state.value = null
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) {
-                state.value = UpdateState(Step.Failed, release, message = "安装包复验或启动安装失败，请重新下载并检查安装权限。")
+            catch (e: Exception) {
+                val message = when (e) {
+                    is ActivityNotFoundException -> "未找到系统安装程序，请检查是否已停用。"
+                    is SecurityException -> "系统拒绝安装，请在设备设置中允许映界安装应用。"
+                    else -> "无法打开系统安装程序，已保留安装包，请稍后重试。"
+                }
+                state.value = UpdateState(Step.Ready, release, message = message)
             }
         }
     }

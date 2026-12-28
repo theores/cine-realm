@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 object EcoParser {
+    private val htmlTag = Regex("<[^>]+>")
     fun text(o: JSONObject, key: String, fallback: String = ""): String =
         if (o.isNull(key)) fallback else o.optString(key).trim().ifEmpty { fallback }
 
@@ -27,7 +28,7 @@ object EcoParser {
             remarks = value("remarks").ifEmpty { value("remark") }, year = value("year"),
             category = value("cName"), area = value("area"),
             description = value("content").ifEmpty { value("blurb") }
-                .replace(Regex("<[^>]+>"), "").replace("&nbsp;", " "),
+                .replace(htmlTag, "").replace("&nbsp;", " "),
             actor = value("actor"), director = value("director"), subTitle = value("subTitle"),
             completed = sequenceOf("completed", "isCompleted", "isEnd", "vod_isend").mapNotNull { key ->
                 when (value(key).lowercase()) { "true", "1" -> true; "false", "0" -> false; else -> null }

@@ -18,6 +18,21 @@ import java.util.concurrent.atomic.AtomicInteger
 class UpdateFlowTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun missingSourceSettingsRequiresExplicitInstallOnTv() {
+        val app = RuntimeEnvironment.getApplication()
+        org.robolectric.Shadows.shadowOf(app.packageManager).setCanRequestPackageInstalls(false)
+        val tv = object : android.content.ContextWrapper(app) {
+            override fun startActivity(intent: android.content.Intent) {
+                assertEquals(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, intent.action)
+                assertEquals("package:" + app.packageName, intent.dataString)
+                throw android.content.ActivityNotFoundException()
+            }
+        }
+        assertEquals(InstallRoute.CONFIRM, requestInstallPermission(tv, automatic = true))
+        assertEquals(InstallRoute.INSTALL, requestInstallPermission(tv, automatic = false))
+        assertEquals(InstallRoute.SETTINGS, requestInstallPermission(app, automatic = false))
+    }
+
     @Test fun installerUsesDistinctUrisAndRejectsStaleContent() {
         val app = RuntimeEnvironment.getApplication()
         val updates = AppUpdates(app)

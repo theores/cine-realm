@@ -3,6 +3,7 @@ package com.watchtv.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -181,9 +182,14 @@ class LiveMetadataTest {
                 LiveChannel("combined", "频道甲", "测试", "", listOf(server.url("/combined").toString()), tvgId = "shared", epgUrls = listOf(slow, fast)),
                 LiveChannel("fast", "频道乙", "测试", "", listOf(server.url("/fast").toString()), tvgId = "shared", epgUrls = listOf(fast))))
             lateinit var model: LiveSourceViewModel
-            compose.setContent { Box {} }
+            var guide by mutableStateOf<LiveSourceViewModel?>(null)
+            compose.setContent { guide?.let { LiveGuideScope(it.state.collectAsState().value, it) {} } }
             try {
                 compose.runOnIdle { model = LiveSourceViewModel(app); owner.put("live-epg-progressive", model) }
+                compose.waitUntil(5_000) { compose.waitForIdle(); model.state.value.channels.size == 2 }
+                assertFalse(model.state.value.epgBusy)
+                assertEquals(0, server.requestCount)
+                compose.runOnIdle { guide = model }
                 compose.waitUntil(5_000) { compose.waitForIdle(); model.state.value.schedules.size == 2 }
                 assertTrue(model.state.value.epgBusy)
                 assertEquals("快速源节目", model.state.value.schedules["combined"]!!.current(current)!!.title)
@@ -218,9 +224,10 @@ class LiveMetadataTest {
             store.cache("epg-many", (0..8).map { index -> LiveChannel("c$index", "频道$index", "测试", "",
                 listOf(server.url("/stream$index").toString()), tvgId = "id$index", epgUrls = listOf(server.url("/$index.xml").toString())) })
             lateinit var model: LiveSourceViewModel
-            compose.setContent { Box {} }
+            var guide by mutableStateOf<LiveSourceViewModel?>(null)
+            compose.setContent { guide?.let { LiveGuideScope(it.state.collectAsState().value, it) {} } }
             try {
-                compose.runOnIdle { model = LiveSourceViewModel(app); owner.put("live-epg", model) }
+                compose.runOnIdle { model = LiveSourceViewModel(app); owner.put("live-epg", model); guide = model }
                 compose.waitUntil(10_000) { compose.waitForIdle(); !model.state.value.epgBusy && model.state.value.schedules.size == 9 }
                 assertEquals(9, server.requestCount)
                 assertEquals("节目8", model.state.value.schedules["c8"]!!.current(current)!!.title)

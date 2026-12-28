@@ -56,17 +56,22 @@ data class EpgGuide(val channels: Map<String, ChannelSchedule>, val stale: Boole
     }
 }
 
+private val channelSeparators = Regex("[\\s_\\-·]")
+private val qualitySuffix = Regex("(?:[\\[(]?(?:超高清|高清|超清|标清|蓝光|UHD|FHD|HD|4K|8K)[\\])]?)+$")
+private val cctvAlias = Regex("^CCTV0*(\\d{1,2})(\\+|PLUS)?(?:[\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uF900-\\uFAFF]+)?$")
+private val xmltvTime = Regex("^(\\d{8}|\\d{10}|\\d{12}|\\d{14})(?:\\s*([+-]\\d{4}|Z))?$")
+
 internal fun normalizeChannel(value: String): String {
     val cleaned = java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFKC).uppercase(Locale.ROOT)
-        .replace(Regex("[\\s_\\-·]"), "")
-        .replace(Regex("(?:[\\[(]?(?:超高清|高清|超清|标清|蓝光|UHD|FHD|HD|4K|8K)[\\])]?)+$"), "")
-    val cctv = Regex("^CCTV0*(\\d{1,2})(\\+|PLUS)?(?:[\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uF900-\\uFAFF]+)?$").matchEntire(cleaned)
+        .replace(channelSeparators, "")
+        .replace(qualitySuffix, "")
+    val cctv = cctvAlias.matchEntire(cleaned)
     return if (cctv != null) "CCTV${cctv.groupValues[1].toInt()}${if (cctv.groupValues[2].isNotEmpty()) "+" else ""}" else cleaned
 }
 
 object EpgXml {
     fun time(value: String): Long? {
-        val parts = Regex("^(\\d{8}|\\d{10}|\\d{12}|\\d{14})(?:\\s*([+-]\\d{4}|Z))?$").matchEntire(value.trim()) ?: return null
+        val parts = xmltvTime.matchEntire(value.trim()) ?: return null
         val digits = parts.groupValues[1]
         val pattern = when (digits.length) { 8 -> "yyyyMMdd"; 10 -> "yyyyMMddHH"; 12 -> "yyyyMMddHHmm"; else -> "yyyyMMddHHmmss" }
         val zone = parts.groupValues[2].ifBlank { "+0000" }.replace("Z", "+0000")

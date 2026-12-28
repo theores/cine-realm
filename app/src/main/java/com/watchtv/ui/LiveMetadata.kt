@@ -57,7 +57,7 @@ val LocalLiveGuide = compositionLocalOf { LiveGuideUiState() }
 fun LiveGuideScope(state: LiveState, model: LiveSourceViewModel, content: @Composable () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val active = LocalPageActive.current
-    LaunchedEffect(model, lifecycle, active) {
+    LaunchedEffect(model, lifecycle, active, state.channels) {
         if (active) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) { model.updateGuideClock(); model.refreshGuides(force = false); delay(30_000) }
         }

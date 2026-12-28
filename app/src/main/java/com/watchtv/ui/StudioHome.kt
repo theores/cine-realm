@@ -6,7 +6,7 @@ import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.draw.drawWithContent
 import kotlin.math.roundToInt
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
@@ -463,7 +463,8 @@ private fun StudioTvHero(savedIds: Set<String>, featured: List<Movie>, active: B
                     .clip(RoundedCornerShape((12 * heroScale).dp)).border(if (index == selectedIndex) 1.5.dp else .5.dp,
                         if (index == selectedIndex) Mint else Color.White.copy(alpha = .2f), RoundedCornerShape((12 * heroScale).dp))
                     .clickable(role = Role.Button) { onMovie(card) }) {
-                    StudioPoster(card, Modifier.fillMaxSize(), true, PosterSize.WIDE_CARD)
+                    // The adjacent title already identifies this button to accessibility services.
+                    StudioPoster(card, Modifier.fillMaxSize().clearAndSetSemantics {}, true, PosterSize.WIDE_CARD)
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .8f)))))
                     Text(card.name, Modifier.align(Alignment.BottomStart).padding((12 * heroScale).dp), color = Color.White,
                         fontSize = (22 * heroScale).sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -471,9 +472,10 @@ private fun StudioTvHero(savedIds: Set<String>, featured: List<Movie>, active: B
             }
         }
         }
-        if (remote && focused) Box(Modifier.offset {
+        if (remote && focused) Box(Modifier.graphicsLayer {
             val scroll = railState.firstVisibleItemIndex * stridePx + railState.firstVisibleItemScrollOffset
-            IntOffset((paddingPx + frameIndex * stridePx - scroll).roundToInt(), with(density) { verticalPadding.roundToPx() })
+            translationX = paddingPx + frameIndex * stridePx - scroll
+            translationY = verticalPadding.toPx()
         }.size(cardWidth, thumbnailsHeight).border(3.dp, Color.White, RoundedCornerShape((12 * heroScale).dp))
             .testTag("tv-hero-focus-frame"))
         }
@@ -486,12 +488,29 @@ internal data class HomeBackdrop(val movie: Movie, val onResult: (Boolean) -> Un
 internal fun HomeBackground(backdrop: HomeBackdrop, modifier: Modifier = Modifier) {
     Box(modifier.testTag("home-full-background")) {
         val remote = LocalTvMode.current || LocalRemoteControls.current
-        var shown by remember { mutableStateOf(backdrop.movie) }
-        LaunchedEffect(backdrop.movie) {
-            if (remote) kotlinx.coroutines.delay(120)
-            shown = backdrop.movie
-        }
-        Crossfade(if (remote) shown else backdrop.movie, Modifier.fillMaxSize(), animationSpec = tween(if (remote) 140 else 280), label = "homeBackground") { movie ->
+        if (remote) {
+            // Keep the current painter until the replacement resolves. The pending
+            // image still loads, but never composites a second full-screen layer.
+            var visible by remember { mutableStateOf(backdrop.movie) }
+            var pending by remember(backdrop.movie) { mutableStateOf(false) }
+            LaunchedEffect(backdrop.movie) {
+                if (visible != backdrop.movie) {
+                    kotlinx.coroutines.delay(120)
+                    pending = true
+                }
+            }
+            val layers = if (pending && visible != backdrop.movie) listOf(visible, backdrop.movie) else listOf(visible)
+            for (movie in layers) key(movie) {
+                StudioPoster(movie, Modifier.fillMaxSize().clearAndSetSemantics {}.drawWithContent {
+                    if (movie == visible) drawContent()
+                }, true, PosterSize.BACKDROP, onResult = { success ->
+                    if (movie == backdrop.movie) {
+                        visible = movie
+                        backdrop.onResult(success)
+                    }
+                })
+            }
+        } else Crossfade(backdrop.movie, Modifier.fillMaxSize(), animationSpec = tween(280), label = "homeBackground") { movie ->
             StudioPoster(movie, Modifier.fillMaxSize(), true, PosterSize.BACKDROP,
                 onResult = { if (movie.id == backdrop.movie.id) { backdrop.onResult(it) } })
         }
