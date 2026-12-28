@@ -36,7 +36,8 @@ internal fun siteArtwork(site: String, picture: String): String? {
         .addQueryParameter("path", path).build().toString()
 }
 
-internal fun usablePosterUrl(value: String): String = value.trim().takeUnless { it.lowercase() in setOf("", "null", "undefined") }.orEmpty()
+internal fun usablePosterUrl(value: String): String =
+    value.trim().takeUnless { it.equals("null", true) || it.equals("undefined", true) }.orEmpty()
 
 @Composable
 fun DefaultPoster(modifier: Modifier = Modifier) {
@@ -67,9 +68,8 @@ fun PosterImage(
     }
 
     val site = LocalPosterSite.current
-    val alternate = remember(site, posterUrl) { siteArtwork(site, posterUrl) }
-    var viaSite by remember(site, posterUrl, size) { mutableStateOf(false) }
-    val source = if (viaSite) alternate ?: posterUrl else posterUrl
+    var alternate by remember(site, posterUrl, size) { mutableStateOf<String?>(null) }
+    val source = alternate ?: posterUrl
     var status by remember(source, size) { mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty) }
     // Retain successful painters while the tab is hidden; defer new network requests until it is visible.
     if (!active && status !is AsyncImagePainter.State.Success) {
@@ -83,15 +83,17 @@ fun PosterImage(
     }
     val started = remember(request) { SystemClock.elapsedRealtime() }
     var reported by remember(request) { mutableStateOf(false) }
-    Box(if (tv && status is AsyncImagePainter.State.Success) modifier else modifier.background(Panel)) {
+    Box(if (status is AsyncImagePainter.State.Success && (tv || contentScale == ContentScale.Crop)) modifier else modifier.background(Panel)) {
         AsyncImage(model = request, imageLoader = PosterRepository.get(context), contentDescription = contentDescription,
             modifier = Modifier.fillMaxSize(), contentScale = contentScale, onState = {
+                if (it is AsyncImagePainter.State.Loading || it is AsyncImagePainter.State.Empty) return@AsyncImage
                 status = it
                 if (!reported && (it is AsyncImagePainter.State.Success || it is AsyncImagePainter.State.Error)) {
                     reported = true
                     val error = (it as? AsyncImagePainter.State.Error)?.result?.throwable
-                    if (error is java.io.IOException && !viaSite && alternate != null) {
-                        viaSite = true
+                    val fallback = if (error is java.io.IOException && alternate == null) siteArtwork(site, posterUrl) else null
+                    if (fallback != null) {
+                        alternate = fallback
                     } else latestResult?.invoke(it is AsyncImagePainter.State.Success)
                     val outcome = when (it) {
                         is AsyncImagePainter.State.Success -> "ok:${it.result.dataSource}"
@@ -105,6 +107,6 @@ fun PosterImage(
                 }
             })
         val failure = status as? AsyncImagePainter.State.Error
-        if (failure != null && !(viaSite && source == posterUrl)) DefaultPoster(Modifier.fillMaxSize())
+        if (failure != null && !(alternate != null && source == posterUrl)) DefaultPoster(Modifier.fillMaxSize())
     }
 }

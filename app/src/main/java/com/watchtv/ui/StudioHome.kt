@@ -258,7 +258,6 @@ private fun MobileFeaturedPager(movies: List<Movie>, active: Boolean, favorites:
         val pager = rememberPagerState(initialPage = initial) { if (movies.size > 1) Int.MAX_VALUE else 1 }
         val selected = pager.settledPage
         val motion = LocalInteractionEffects.current
-        val moving = pager.isScrollInProgress
         val dragged by pager.interactionSource.collectIsDraggedAsState()
         val interactions = remember { MutableInteractionSource() }
         val pressed by interactions.collectIsPressedAsState()
@@ -278,7 +277,7 @@ private fun MobileFeaturedPager(movies: List<Movie>, active: Boolean, favorites:
                 fun shift() = ((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(-1f, 1f)
                 Box(Modifier.width(cardWidth).fillMaxHeight().clipToBounds().background(posterGradient(movie))
                     .testTag("hero-card:${page - initial}").clickable(interactionSource = interactions, indication = null, role = Role.Button) {
-                        if (center) { if (!moving) onMovie(movie) }
+                        if (center) { if (!pager.isScrollInProgress) onMovie(movie) }
                         else scope.launch { pager.animateScrollToPage(page, animationSpec = tween(420)) }
                     }) {
             if (movie.backdrop.ifBlank { movie.picture }.isNotBlank()) {
@@ -289,7 +288,6 @@ private fun MobileFeaturedPager(movies: List<Movie>, active: Boolean, favorites:
                     scaleY = scaleX
                 }, backdrop = true, size = PosterSize.BACKDROP, onResult = { loaded[movie.id] = true })
             } else {
-                Box(Modifier.fillMaxSize().background(posterGradient(movie)))
                 LaunchedEffect(movie.id) { loaded[movie.id] = true }
                 Box(Modifier.align(Alignment.TopEnd).offset(x = 20.dp, y = (-20).dp).size(200.dp)
                     .background(Brush.radialGradient(listOf(Mint.copy(alpha = .45f), Color.Transparent))))
@@ -312,7 +310,7 @@ private fun MobileFeaturedPager(movies: List<Movie>, active: Boolean, favorites:
                     Modifier.padding(top = 5.dp, bottom = 15.dp), color = Color.White.copy(.8f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(Modifier.height(44.dp)
                     .then(if (!center) Modifier.clearAndSetSemantics { } else Modifier), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HeroActions(movie, movie.id in favorites, onPlay, onFavorite, canAct = { center && !moving })
+                    HeroActions(movie, movie.id in favorites, onPlay, onFavorite, canAct = { center && !pager.isScrollInProgress })
                     Spacer(Modifier.weight(1f))
                     if (movies.size > 1) Row(Modifier.align(Alignment.CenterVertically),
                         horizontalArrangement = Arrangement.spacedBy(3.dp)) {

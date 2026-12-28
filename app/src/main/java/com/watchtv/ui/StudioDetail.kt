@@ -173,43 +173,52 @@ fun StudioDetailContent(state: AppState, onBack: () -> Unit, onPlay: () -> Unit,
             }
         }
     }
+    val labels = remember(line?.episodes) {
+        line?.episodes.orEmpty().mapIndexed { i, ep -> episodeLabel(i, ep.name) }
+    }
+    val longest = remember(labels) { labels.maxOfOrNull { it.length } ?: 2 }
     val episodes: @Composable () -> Unit = {
-        val labels = remember(line?.episodes) { line?.episodes.orEmpty().mapIndexed { i, ep -> episodeLabel(i, ep.name) } }
-        Column(Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth().padding(bottom = if (wide) (12 * unit).dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (wide) "选集轨道 (${line?.episodes?.size ?: 0} 集)" else "选集 (${line?.episodes?.size ?: 0})",
-                    Modifier.weight(1f), fontSize = if (wide) (26 * unit).sp else 14.sp, fontWeight = FontWeight.Bold)
-            }
-            val spacing = if (wide) (16 * unit).dp else 8.dp
-            val chips: @Composable () -> Unit = {
-                BoxWithConstraints(Modifier.fillMaxWidth().padding(if (wide) 4.dp else 0.dp)) {
-                    val height = if (wide) (64 * unit).dp.coerceAtLeast(40.dp) else 42.dp
-                    val longest = remember(labels) { labels.maxOfOrNull { it.length } ?: 2 }
-                    val textWidth = with(androidx.compose.ui.platform.LocalDensity.current) {
-                        (if (longest <= 3) 26 else (longest * 14).coerceAtMost(144)).sp.toDp()
+        val spacing = if (wide) (16 * unit).dp else 8.dp
+        val height = if (wide) (64 * unit).dp.coerceAtLeast(40.dp) else 42.dp
+        val textWidth = with(androidx.compose.ui.platform.LocalDensity.current) {
+            (if (longest <= 3) 26 else (longest * 14).coerceAtMost(144)).sp.toDp()
+        }
+        val title: @Composable () -> Unit = {
+            Text(if (wide) "选集轨道 (${labels.size} 集)" else "选集 (${labels.size} 集)",
+                Modifier.padding(bottom = if (wide) (12 * unit).dp else 10.dp),
+                fontSize = if (wide) (26 * unit).sp else 14.sp, fontWeight = FontWeight.Bold)
+            if (labels.isEmpty()) Text("暂无可用剧集", color = Muted, fontSize = 12.sp)
+        }
+        Column(Modifier.fillMaxSize()) {
+            if (wide) title()
+            // Share the portrait scroll container; only compose episode rows near the viewport.
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val inset = if (wide) 4.dp else 16.dp
+                val minimum = maxOf(height, textWidth + 14.dp)
+                val columns = ((maxWidth - inset * 2 + spacing) / (minimum + spacing)).toInt().coerceAtLeast(1)
+                LazyColumn(Modifier.fillMaxSize().testTag(if (wide) "tv-detail-episodes" else "detail-scroll"),
+                    contentPadding = if (wide) PaddingValues(inset) else PaddingValues(start = inset, end = inset, top = 16.dp, bottom = 40.dp)) {
+                    if (!wide) {
+                        item("synopsis", "synopsis") { Column(Modifier.padding(bottom = 20.dp)) { synopsis() } }
+                        item("sources", "sources") { Column(Modifier.padding(bottom = 20.dp)) { sources() } }
+                        item("title", "title") { Column { title() } }
                     }
-                    val minimum = maxOf(height, textWidth + 14.dp)
-                    val columns = ((maxWidth + spacing) / (minimum + spacing)).toInt().coerceAtLeast(1)
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (start in labels.indices step columns) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-                                repeat(columns) { col ->
-                                    val i = start + col
-                                    if (i < labels.size) EpisodeCell(labels[i], info.episode == i, height, Modifier.weight(1f)) {
-                                        onSelect(line!!.id, i, true)
-                                    } else Spacer(Modifier.weight(1f))
-                                }
+                    items((labels.size + columns - 1) / columns, contentType = { "episodes" }) { row ->
+                        Row(Modifier.fillMaxWidth().padding(top = if (row == 0) 0.dp else 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(spacing)) {
+                            repeat(columns) { col ->
+                                val i = row * columns + col
+                                if (i < labels.size) EpisodeCell(labels[i], info.episode == i, height, Modifier.weight(1f)) {
+                                    onSelect(line!!.id, i, true)
+                                } else Spacer(Modifier.weight(1f))
                             }
                         }
                     }
                 }
             }
-            if (labels.isEmpty()) Text("暂无可用剧集", color = Muted, fontSize = 12.sp)
-            else if (wide) Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("tv-detail-episodes")) { chips() }
-            else chips()
         }
     }
-    if (wide) Column(Modifier.fillMaxSize().brandBackdrop(wide = true, vivid = false)) {
+    if (wide) Column(Modifier.fillMaxSize()) {
         TvTopBar(state, onBack, "影视详情 · ${movie.name}", first)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val heroHeight = maxHeight * .55f
@@ -228,13 +237,7 @@ fun StudioDetailContent(state: AppState, onBack: () -> Unit, onPlay: () -> Unit,
     } else Column(Modifier.fillMaxSize()) {
         Box(Modifier.portraitPreview().then(previewFocus)) { preview() }
         Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)) { heading() }
-        LazyColumn(Modifier.weight(1f).testTag("detail-scroll"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 40.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            item { synopsis() }
-            item { sources() }
-            item { episodes() }
-        }
+        Box(Modifier.weight(1f)) { episodes() }
     }
 }
 

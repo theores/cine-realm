@@ -164,7 +164,8 @@ internal fun StudioLiveContent(catalog: LiveCatalog,
                             fontSize = if (wide) (28 * unit).sp else 12.sp, fontWeight = FontWeight.Bold)
                         else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (wide) (24 * unit).dp else 8.dp)) {
                             members.forEachIndexed { column, channel ->
-                                LiveChannelCard(channel, selected = (if (tv) playingChannelId else selected) == channel.id,
+                                val isSelected by remember(channel.id) { derivedStateOf { selected == channel.id } }
+                                LiveChannelCard(channel, selected = if (tv) playingChannelId == channel.id else isSelected,
                                     modifier = Modifier.weight(1f).then(if (channel.id == grouped[group]?.firstOrNull()?.id)
                                         Modifier.focusRequester(firstChannelFocus.getValue(group)) else Modifier)
                                         .onFocusChanged { if (it.hasFocus) selectedGroup.value = group },

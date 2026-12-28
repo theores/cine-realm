@@ -37,7 +37,7 @@ internal fun LiveChannelCard(entry: ChannelPresentation, selected: Boolean, modi
     val wide = LocalWideMode.current
     val unit = LocalStudioScale.current
     val guide = LocalLiveGuide.current
-    val channel = entry.withGuide(guide)
+    val channel = remember(entry, guide.schedules[entry.id], guide.loading, guide.failed) { entry.withGuide(guide) }
     var focused by remember { mutableStateOf(false) }
     val cardFocus = remember { FocusRequester() }
     val guideFocus = remember { FocusRequester() }

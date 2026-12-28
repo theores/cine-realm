@@ -1,5 +1,7 @@
 package com.watchtv.ui
 
+import com.watchtv.limitedRendering
+
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
@@ -114,6 +116,7 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
             LocalPosterSite provides (model.boundOrigin ?: state.server),
             androidx.compose.foundation.LocalIndication provides (if (state.interactionEffects) indication else NoPressIndication),
             androidx.compose.material3.LocalRippleConfiguration provides ripple.takeIf { state.interactionEffects },
+            LocalLimitedRendering provides remember(activity) { activity?.limitedRendering() == true },
             LocalTvMode provides isTv, LocalWideMode provides wide, LocalRemoteControls provides remote,
                     LocalStudioScale provides if (wide) maxWidth.value / 1920f else .5f, LocalPageAnimations provides pageAnimations,
             LocalPlayerClockMode provides state.playerClockMode, LocalSetPlayerClockMode provides model::setPlayerClockMode,

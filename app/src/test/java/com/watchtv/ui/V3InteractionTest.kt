@@ -442,6 +442,8 @@ class V3InteractionTest {
         compose.onNodeWithTag("library-grid").performScrollToIndex(6)
         val card = compose.onNodeWithText("样例10")
         card.performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        card.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+        compose.onNodeWithText("样例11").assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
         card.assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
         compose.onNodeWithText("片库").assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
         card.assertIsFocused()
@@ -1217,7 +1219,9 @@ class V3InteractionTest {
         val episodes = compose.onNodeWithTag("tv-detail-episodes").fetchSemanticsNode().boundsInRoot
         assertTrue(hero.top - top.bottom < 12f)
         assertTrue(episodes.height > 65f)
-        compose.onNodeWithText(longTitle).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(longTitle).assertDoesNotExist()
+        compose.onNodeWithTag("tv-detail-episodes").performScrollToNode(hasText(longTitle))
+        compose.onNodeWithText(longTitle).assertIsDisplayed()
         assertTrue(compose.onNodeWithText(longTitle).fetchSemanticsNode().boundsInRoot.width > 120f)
         compose.onNodeWithTag("tv-status").assertIsDisplayed()
     }
@@ -1246,9 +1250,29 @@ class V3InteractionTest {
         } } }
         val before = compose.onNodeWithTag("detail-heading").fetchSemanticsNode().boundsInRoot
         compose.onNodeWithTag("detail-scroll").performScrollToIndex(2)
-        compose.onNodeWithText("60").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("detail-scroll").performScrollToNode(hasText("60"))
+        compose.onNodeWithText("60").assertIsDisplayed()
         assertEquals(before, compose.onNodeWithTag("detail-heading").fetchSemanticsNode().boundsInRoot)
         compose.onNodeWithText("样例0").assertIsDisplayed()
+    }
+    @Test fun touchTabletDefersOffscreenEpisodesAndOpensTheCorrectIndex() {
+        val info = PlayInfo(movies[0], listOf(PlayLine("stream", "线路", (1..300).map {
+            Episode("第${it}集", "file:///offline")
+        })), "stream", 0, "file:///offline")
+        var chosen: Triple<String,Int,Boolean>? = null
+        compose.setContent { WatchTheme { CompositionLocalProvider(
+            LocalTvMode provides false, LocalWideMode provides true, LocalStudioScale provides .7f,
+            LocalLimitedRendering provides true
+        ) {
+            Box(Modifier.requiredSize(960.dp, 600.dp)) {
+                StudioDetailContent(AppState(detail = info), {}, {}, {}, { id, index, play -> chosen = Triple(id,index,play) })
+            }
+        } } }
+        compose.onNodeWithText("01").assertIsDisplayed()
+        compose.onNodeWithText("300").assertDoesNotExist()
+        compose.onNodeWithTag("tv-detail-episodes").performScrollToNode(hasText("300"))
+        compose.onNodeWithText("300").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(Triple("stream",299,true),chosen) }
     }
     @Test fun revisionTvThumbnailsAreLandscapeAndInsideHero() {
         compose.mainClock.autoAdvance = false

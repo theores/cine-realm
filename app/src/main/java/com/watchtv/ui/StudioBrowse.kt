@@ -78,9 +78,12 @@ private fun SearchContentBody(state: AppState, onSearch: (String, String) -> Uni
     val resultsList = rememberLazyListState()
     PageReselectEffect { animated -> if (animated) resultsList.animateScrollToItem(0) else resultsList.scrollToItem(0) }
     val results = search.hasResults
-    val candidates = remember(state.home, state.history, query) {
+    val suggestions = remember(state.home, state.history) {
         (state.home.banners + state.home.shelves.flatMap { it.movies } + state.history.map { it.movie }).distinctBy { it.id }
-            .filter { query.isNotBlank() && (it.name.contains(query, true) || it.actor.contains(query, true) || it.director.contains(query, true)) }.take(6)
+    }
+    val candidates = remember(suggestions, query, results) {
+        if (results || query.isBlank()) emptyList() else suggestions.asSequence()
+            .filter { it.name.contains(query, true) || it.actor.contains(query, true) || it.director.contains(query, true) }.take(6).toList()
     }
     val submit = { search.submit() }
     val searchField: @Composable () -> Unit = {
@@ -98,6 +101,9 @@ private fun SearchContentBody(state: AppState, onSearch: (String, String) -> Uni
         }
     }
     val resultList: @Composable () -> Unit = {
+        val rows = remember(state.page.movies, category, search.isReady(state.keyword)) {
+            if (search.isReady(state.keyword)) search.filter(state.page.movies).chunked(3) else emptyList()
+        }
         if (search.isReady(state.keyword)) AutoPageOnEnd(state, "${state.server}|search|${state.keyword}|${state.source}|$category", resultsList, onMore)
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -107,7 +113,7 @@ private fun SearchContentBody(state: AppState, onSearch: (String, String) -> Uni
             }
             if (state.page.total > state.page.movies.size) Text("已加载 ${state.page.movies.size} / 共 ${state.page.total} 项", Modifier.padding(bottom = 8.dp), color = Muted, fontSize = 10.sp)
             LazyColumn(state = resultsList, verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
-                items((if (search.isReady(state.keyword)) search.filter(state.page.movies) else emptyList()).chunked(3), key = { it.first().id }) { row ->
+                items(rows, key = { it.first().id }, contentType = { "search-row" }) { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         row.forEach { movie -> MovieCard(movie, Modifier.weight(1f), onLongClick = { onPlay(movie) }) { onMovie(movie) } }
                         repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -163,7 +169,7 @@ private fun SearchContentBody(state: AppState, onSearch: (String, String) -> Uni
 @Composable
 internal fun SearchCategoryFilters(search: SearchInputState, movies: List<Movie>, modifier: Modifier = Modifier,
     classify: (Movie) -> String = { it.category }, primarySelection: Boolean = false) {
-    val categories = movies.groupingBy(classify).eachCount().filterKeys(String::isNotBlank)
+    val categories = remember(movies, classify) { movies.groupingBy(classify).eachCount().filterKeys(String::isNotBlank) }
     LazyRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         item { FocusButton("全部 (${movies.size})", selected = search.category.isEmpty(), compact = true,
             primary = primarySelection && search.category.isEmpty(), onClick = { search.category = "" }) }
@@ -198,11 +204,11 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
         }
     }
     LaunchedEffect(grid, previousQuery, state.server, state.category, state.filters, state.autoLoad, state.page.current, state.page.pageCount, state.busy, state.error, state.page.movies.size, pageActive) {
-        if (!pageActive) return@LaunchedEffect
+        if (!pageActive || !state.autoLoad || state.busy || state.error != null ||
+            state.page.movies.isEmpty() || state.page.current >= state.page.pageCount) return@LaunchedEffect
+        val key = "$query|${state.page.current}"
         snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }.collect { last ->
-            val key = "${state.server}|${state.category}|${state.filters}|${state.page.current}"
-            if (previousQuery == query && state.autoLoad && !state.busy && state.error == null && state.page.movies.isNotEmpty() &&
-                state.page.current < state.page.pageCount && last >= state.page.movies.size - 3 && requested != key) {
+            if (previousQuery == query && last >= state.page.movies.size - 3 && requested != key) {
                 requested = key
                 latestMore()
             }
@@ -211,7 +217,10 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
     val wide = LocalWideMode.current
     val unit = if (wide) LocalStudioScale.current else 1f
     val focusGutter = posterFocusGutter()
-    LazyVerticalGrid(if (wide) GridCells.Fixed(5) else GridCells.Fixed(3), Modifier.fillMaxSize().pageScroll().testTag("library-grid"), state = grid,
+    val columns = if (wide) 5 else 3
+    val targets = if (LocalTvMode.current || LocalRemoteControls.current)
+        remember(grid, query) { mutableMapOf<Int, FocusRequester>() } else null
+    LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize().pageScroll().testTag("library-grid"), state = grid,
         contentPadding = PaddingValues(start = if (wide) focusGutter else 16.dp, end = if (wide) focusGutter else 16.dp,
             top = if (wide) (80 * unit).dp else 10.dp, bottom = if (wide) (36 * unit).dp else 90.dp),
         horizontalArrangement = Arrangement.spacedBy(if (wide) (36 * unit).dp else 10.dp), verticalArrangement = Arrangement.spacedBy(maxOf(10.dp, focusGutter))) {
@@ -240,11 +249,33 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
                 }
             }
         }
-        items(state.page.movies, key = { it.id }, contentType = { "poster" }) { movie ->
-            val restoresFocus by remember(movie.id, query) { derivedStateOf { movie.id == lastFocusedMovie } }
-            MovieCard(movie, Modifier.fillMaxWidth().then(
-                if (entryFocus != null && restoresFocus) Modifier.focusRequester(entryFocus) else Modifier
-            ), onFocused = { if (pageActive && entryFocus != null) lastFocusedMovie = movie.id }, onClick = { onMovie(movie) })
+        itemsIndexed(state.page.movies, key = { _, movie -> movie.id }, contentType = { _, _ -> "poster" }) { index, movie ->
+            val restore = if (entryFocus == null) Modifier else {
+                val restoresFocus by remember(movie.id, query) { derivedStateOf { movie.id == lastFocusedMovie } }
+                if (restoresFocus) Modifier.focusRequester(entryFocus) else Modifier
+            }
+            // Only shortcut mounted neighbours. Compose still owns off-screen search and edge exits.
+            val arrows = if (targets == null) Modifier else {
+                val target = remember { FocusRequester() }
+                DisposableEffect(targets, index) {
+                    targets[index] = target
+                    onDispose { if (targets[index] === target) targets.remove(index) }
+                }
+                Modifier.focusRequester(target).onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    val next = when (event.key) {
+                        Key.DirectionLeft -> if (index % columns > 0) index - 1 else return@onPreviewKeyEvent false
+                        Key.DirectionRight -> if (index % columns < columns - 1) index + 1 else return@onPreviewKeyEvent false
+                        Key.DirectionUp -> index - columns
+                        Key.DirectionDown -> index + columns
+                        else -> return@onPreviewKeyEvent false
+                    }
+                    targets[next]?.requestFocus() == true
+                }
+            }
+            MovieCard(movie, Modifier.fillMaxWidth().then(restore).then(arrows),
+                onFocused = if (entryFocus == null) null else ({ if (pageActive) lastFocusedMovie = movie.id }),
+                onClick = { onMovie(movie) })
         }
         if (state.busy) item(span = { GridItemSpan(maxLineSpan) }) { LocalLoading("正在准备影片…") }
         if (!state.busy && state.page.movies.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { PageEmptyState("library", "暂无影片", state.categoryError ?: "试试其他分类或筛选条件") { FocusButton("重试", onClick = onRetry) } }
@@ -283,7 +314,10 @@ private fun FilterRow(label: String, options: List<Pair<String, String>>, select
 fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: () -> Unit, onScan: () -> Unit = {},
     onRemoveFavorite: ((Movie) -> Unit)? = null, onAccount: (com.watchtv.Screen) -> Unit = {}, retry: () -> Unit = {}, login: () -> Unit = {}) {
     val edits = rememberCardEdits(state)
-    val favorites = state.favorites.filterNot { it.id in edits.pending || it.id in state.removingFavorites }
+    val favorites = remember(state.favorites, edits.pending.toMap(), state.removingFavorites) {
+        if (edits.pending.isEmpty() && state.removingFavorites.isEmpty()) state.favorites
+        else state.favorites.filterNot { it.id in edits.pending || it.id in state.removingFavorites }
+    }
     val updater = LocalUpdates.current
     var feedback by remember { mutableStateOf(false) }
     val wide = LocalWideMode.current
@@ -424,7 +458,10 @@ private fun LicenseEntry(title: String, asset: String) {
 fun StudioHistoryContent(state: AppState, onMovie: (Movie) -> Unit, onClearHistory: () -> Unit,
     onRemoveHistory: (String) -> Unit = {}, onBack: (() -> Unit)? = null, backFocus: FocusRequester? = null) {
     val edits = rememberCardEdits(state)
-    val history = state.history.filterNot { it.movie.id in edits.pending || it.movie.id in state.removingHistory }
+    val history = remember(state.history, edits.pending.toMap(), state.removingHistory) {
+        if (edits.pending.isEmpty() && state.removingHistory.isEmpty()) state.history
+        else state.history.filterNot { it.movie.id in edits.pending || it.movie.id in state.removingHistory }
+    }
     val editLabel = if (edits.editing) "完成" else "编辑"
     val toggle = { edits.editing = !edits.editing }
     var clearHistory by remember { mutableStateOf(false) }

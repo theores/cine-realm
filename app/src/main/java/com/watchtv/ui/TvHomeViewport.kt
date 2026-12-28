@@ -3,7 +3,7 @@ package com.watchtv.ui
 import android.content.Context
 import android.graphics.*
 import android.graphics.drawable.Drawable
-import android.os.Build
+import com.watchtv.hasTelevisionFeature
 import android.text.TextPaint
 import android.text.TextUtils
 import android.view.KeyEvent
@@ -41,11 +41,11 @@ internal fun useCompactTvRenderer(): Boolean {
         manager.addTouchExplorationStateChangeListener(listener)
         onDispose { manager.removeTouchExplorationStateChangeListener(listener) }
     }
-    val legacy = remember(context) {
-        Build.VERSION.SDK_INT <= 28 && context.packageManager.hasSystemFeature("android.hardware.type.television")
-    }
-    return !exploring && legacy
+    val television = remember(context) { context.packageManager.hasTelevisionFeature() }
+    return !exploring && television && LocalLimitedRendering.current
 }
+
+internal val LocalLimitedRendering = staticCompositionLocalOf { false }
 
 @Composable
 internal fun compactHome(state: AppState, wide: Boolean) =

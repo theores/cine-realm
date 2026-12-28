@@ -104,54 +104,58 @@ fun MobileShell(screen: Screen, onNavigate: (Screen) -> Unit, onSearch: () -> Un
     val progress by animateFloatAsState(if (compact) 1f else 0f,
         if (LocalInteractionEffects.current) androidx.compose.animation.core.spring(dampingRatio = .81f, stiffness = 430f)
         else androidx.compose.animation.core.snap(), label = "compactBar")
-    val collapse = progress.coerceIn(0f, 1f)
     Box(Modifier.fillMaxSize()) {
-        val blur = android.os.Build.VERSION.SDK_INT >= 31 && androidx.compose.ui.platform.LocalView.current.isHardwareAccelerated
+        val blur = !LocalLimitedRendering.current && android.os.Build.VERSION.SDK_INT >= 31 && androidx.compose.ui.platform.LocalView.current.isHardwareAccelerated
         val scene = if (blur) rememberGraphicsLayer() else null
         Box(Modifier.fillMaxSize().then(if (scene == null) Modifier else Modifier.drawWithContent {
             val page = this
             scene.record { page.drawContent() }
             drawLayer(scene)
         })) { CompositionLocalProvider(LocalPageScroll provides scroll) { content() } }
-        val shape = RoundedCornerShape(33.dp)
-        val tint = remember(blur) { Brush.verticalGradient(if (blur)
-            listOf(Color(0x84333b4c), Color(0xad111520)) else listOf(Color(0xcf292f3e), Color(0xdf131824))) }
-        Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = 18.dp, vertical = 10.dp)
-            .widthIn(max = 470.dp).fillMaxWidth(1f - .20f * progress).height((66 - 14 * progress).dp).testTag("primary-navigation")
-            .clip(shape).border(.8.dp, glassRim, shape)) {
-            // Replay the page behind the tab bar only. Never capture the tab bar itself.
-            if (scene != null) Box(Modifier.matchParentSize().graphicsLayer {
-                renderEffect = BlurEffect(16.dp.toPx(), 16.dp.toPx(), TileMode.Clamp)
-            }.drawBehind {
-                translate((size.width - scene.size.width) / 2, size.height + 10.dp.toPx() - scene.size.height) {
-                    drawLayer(scene)
-                }
-            })
-            BoxWithConstraints(Modifier.fillMaxSize().background(tint).padding(5.dp)) {
-            val tabs = mainTabs
-            val tabWidth = maxWidth / tabs.size
-            val index = tabs.indexOfFirst { it.first == screen }.coerceAtLeast(0)
-            val position by tabPosition(index)
-            Box(Modifier.offset { androidx.compose.ui.unit.IntOffset((tabWidth * position).roundToPx(), 0) }
-                .width(tabWidth).fillMaxHeight().clip(RoundedCornerShape(30.dp))
-                .background(selectionGlass))
-            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                tabs.forEach { (route, label, icon) ->
-                    val active = screen == route
-                    Column(Modifier.weight(1f).fillMaxHeight().pressMotion().clip(RoundedCornerShape(28.dp))
-                        .semantics { selected = active; if (collapse >= .99f) contentDescription = label }.clickable(role = Role.Tab) {
-                            if (effects) view.performHapticFeedback(
-                                if (android.os.Build.VERSION.SDK_INT >= 27) android.view.HapticFeedbackConstants.CLOCK_TICK
-                                else android.view.HapticFeedbackConstants.VIRTUAL_KEY)
-                            onNavigate(route)
-                        },
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        TabLabel(icon, label, active, 1f - .07f * collapse, collapse)
+        // Read animation state below the page so collapsing the bar never rebuilds the page.
+        val bar: @Composable BoxScope.() -> Unit = {
+            val collapse = progress.coerceIn(0f, 1f)
+            val shape = remember { RoundedCornerShape(33.dp) }
+            val tint = remember(blur) { Brush.verticalGradient(if (blur)
+                listOf(Color(0x84333b4c), Color(0xad111520)) else listOf(Color(0xcf292f3e), Color(0xdf131824))) }
+            Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = 18.dp, vertical = 10.dp)
+                .widthIn(max = 470.dp).fillMaxWidth(1f - .20f * progress).height((66 - 14 * progress).dp).testTag("primary-navigation")
+                .clip(shape).border(.8.dp, glassRim, shape)) {
+                // Replay the page behind the tab bar only. Never capture the tab bar itself.
+                if (scene != null) Box(Modifier.matchParentSize().graphicsLayer {
+                    renderEffect = BlurEffect(16.dp.toPx(), 16.dp.toPx(), TileMode.Clamp)
+                }.drawBehind {
+                    translate((size.width - scene.size.width) / 2, size.height + 10.dp.toPx() - scene.size.height) {
+                        drawLayer(scene)
+                    }
+                })
+                BoxWithConstraints(Modifier.fillMaxSize().background(tint).padding(5.dp)) {
+                val tabs = mainTabs
+                val tabWidth = maxWidth / tabs.size
+                val index = tabs.indexOfFirst { it.first == screen }.coerceAtLeast(0)
+                val position by tabPosition(index)
+                Box(Modifier.graphicsLayer { translationX = tabWidth.toPx() * position }
+                    .width(tabWidth).fillMaxHeight().clip(RoundedCornerShape(30.dp))
+                    .background(selectionGlass))
+                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    tabs.forEach { (route, label, icon) ->
+                        val active = screen == route
+                        Column(Modifier.weight(1f).fillMaxHeight().pressMotion().clip(RoundedCornerShape(28.dp))
+                            .semantics { selected = active; if (collapse >= .99f) contentDescription = label }.clickable(role = Role.Tab) {
+                                if (effects) view.performHapticFeedback(
+                                    if (android.os.Build.VERSION.SDK_INT >= 27) android.view.HapticFeedbackConstants.CLOCK_TICK
+                                    else android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                                onNavigate(route)
+                            },
+                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            TabLabel(icon, label, active, 1f - .07f * collapse, collapse)
+                        }
                     }
                 }
-            }
+                }
             }
         }
+        bar()
     }
 }
 
@@ -221,7 +225,7 @@ fun TvShell(state: AppState, onNavigate: (Screen) -> Unit, onExit: () -> Unit,
                     BrandMark((76 * unit).dp, Modifier.padding(top = (6 * unit).dp), com.watchtv.BuildConfig.NAME)
                     Spacer(Modifier.height((18 * unit).dp))
                     Box {
-                        Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(0, ((itemHeight + gap) * position).roundToPx()) }
+                        Box(Modifier.graphicsLayer { translationY = (itemHeight + gap).toPx() * position }
                             .fillMaxWidth().height(itemHeight).clip(capsule).background(selectionGlass))
                         Column(verticalArrangement = Arrangement.spacedBy(gap)) {
                             wideTabs.forEachIndexed { index, (route, label, icon) ->

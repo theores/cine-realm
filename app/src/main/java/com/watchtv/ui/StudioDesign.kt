@@ -57,9 +57,8 @@ fun posterGradient(movie: Movie): Brush {
 @Composable
 fun StudioPoster(movie: Movie, modifier: Modifier = Modifier, backdrop: Boolean = false, size: PosterSize = PosterSize.CARD, onResult: ((Boolean) -> Unit)? = null) {
     val url = if (backdrop) usablePosterUrl(movie.backdrop).ifBlank { usablePosterUrl(movie.picture) } else usablePosterUrl(movie.picture).ifBlank { usablePosterUrl(movie.backdrop) }
-    Box(if (url.isBlank()) modifier.background(remember(movie.id) { posterGradient(movie) }) else modifier) {
-        PosterImage(url, movie.name, Modifier.fillMaxSize(), onResult = onResult, size = size)
-    }
+    PosterImage(url, movie.name, if (url.isBlank()) modifier.background(remember(movie.id) { posterGradient(movie) }) else modifier,
+        onResult = onResult, size = size)
 }
 
 @Composable
@@ -118,9 +117,10 @@ internal fun Modifier.tvRowFocus(shape: RoundedCornerShape = RoundedCornerShape(
     return onFocusChanged { focused = it.isFocused }.remoteHighlight(focused, shape)
 }
 
+private val episodeNumber = Regex("^(?:第\\s*)?(\\d+)\\s*(?:集|期|话|回)?$")
 fun episodeLabel(index: Int, label: String): String {
-    val number = Regex("^(?:第\\s*)?(\\d+)\\s*(?:集|期|话|回)?$").matchEntire(label.trim())?.groupValues?.get(1)?.toIntOrNull()
-    return if (number != null) "%02d".format(number) else label.ifBlank { "%02d".format(index + 1) }
+    val number = episodeNumber.matchEntire(label.trim())?.groupValues?.get(1)?.toIntOrNull()
+    return number?.toString()?.padStart(2, '0') ?: label.ifBlank { (index + 1).toString().padStart(2, '0') }
 }
 
 fun timeLabel(milliseconds: Long): String {

@@ -1,5 +1,7 @@
 package com.watchtv.data
 
+import com.watchtv.limitedRendering
+
 import android.content.Context
 import coil.ImageLoader
 import coil.disk.DiskCache
@@ -8,8 +10,6 @@ import coil.request.CachePolicy
 import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
-import com.watchtv.hasTelevisionFeature
-import com.watchtv.usesTelevisionControls
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -21,12 +21,12 @@ enum class PosterSize(val width: Int, val height: Int) {
 }
 
 object PosterRepository {
-    private val tvDecoder by lazy {
+    private val backgroundDecoder by lazy {
         java.util.concurrent.Executors.newSingleThreadExecutor { job ->
             Thread({
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
                 job.run()
-            }, "TvArtwork")
+            }, "Artwork")
         }.asCoroutineDispatcher()
     }
     suspend fun prepareCachedHero(context: Context, home: Home) {
@@ -47,8 +47,7 @@ object PosterRepository {
                     .connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS)
                     .callTimeout(25, TimeUnit.SECONDS).followRedirects(true).followSslRedirects(true).build()
             }
-            .decoderDispatcher(if (usesTelevisionControls(context.resources.configuration, context.packageManager.hasTelevisionFeature())
-                && Runtime.getRuntime().availableProcessors() <= 4) tvDecoder else Dispatchers.Default.limitedParallelism(2))
+            .decoderDispatcher(if (context.limitedRendering()) backgroundDecoder else Dispatchers.Default.limitedParallelism(2))
             .memoryCache { MemoryCache.Builder(context.applicationContext).maxSizePercent(.12).build() }
             .diskCache { DiskCache.Builder().directory(context.cacheDir.resolve("posters")).maxSizeBytes(100L * 1024 * 1024).build() }
             .respectCacheHeaders(false)

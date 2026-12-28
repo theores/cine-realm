@@ -25,6 +25,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -262,25 +263,30 @@ internal val posterCardShape = RoundedCornerShape(object : CornerSize {
         minOf(shapeSize.minDimension * .11f, with(density) { 17.dp.toPx() })
 })
 
+private val posterShade = Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .3f), Color.Black.copy(alpha = .92f)))
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MovieCard(movie: Movie, modifier: Modifier = Modifier, onFocused: (() -> Unit)? = null, compact: Boolean = false,
     posterHeight: androidx.compose.ui.unit.Dp? = null, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
     val remote = LocalTvMode.current || LocalRemoteControls.current
     val wide = LocalWideMode.current
     val unit = LocalStudioScale.current
-    val scale by animateFloatAsState(if (focused && remote) PosterFocusScale else 1f,
-        if (LocalInteractionEffects.current) androidx.compose.animation.core.spring(dampingRatio = .87f, stiffness = 520f)
-        else androidx.compose.animation.core.snap(), label = "posterFocus")
     val shape = posterCardShape
     val height = posterHeight ?: if (compact) 120.dp else if (wide) (390 * unit).dp else 165.dp
-    val visibleArea = remember { BringIntoViewRequester() }
-    var focusSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-    val shadowPixels = with(LocalDensity.current) { (14 * unit).dp.toPx() }
-    val legacyTv = remote && android.os.Build.VERSION.SDK_INT <= 28
-    LaunchedEffect(focused, remote, height, unit) {
-        if (focused && remote) {
+    val lightFocus = remote && LocalLimitedRendering.current
+    val focusEffect = if (remote) {
+        var focused by remember { mutableStateOf(false) }
+        val scale by animateFloatAsState(if (focused) PosterFocusScale else 1f,
+            when {
+                !LocalInteractionEffects.current -> androidx.compose.animation.core.snap()
+                lightFocus -> androidx.compose.animation.core.tween(145)
+                else -> androidx.compose.animation.core.spring(dampingRatio = .87f, stiffness = 520f)
+            }, label = "posterFocus")
+        val visibleArea = remember { BringIntoViewRequester() }
+        var focusSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+        val shadowPixels = with(LocalDensity.current) { (14 * unit).dp.toPx() }
+        if (focused) LaunchedEffect(height, unit) {
             withFrameNanos { }
             val size = focusSize
             if (size.width > 0 && size.height > 0) {
@@ -289,24 +295,39 @@ fun MovieCard(movie: Movie, modifier: Modifier = Modifier, onFocused: (() -> Uni
                 visibleArea.bringIntoView(androidx.compose.ui.geometry.Rect(-extraX, -extraY, size.width + extraX, size.height + extraY))
             }
         }
-    }
-    val restoreFocus = rememberPageFocus("movie:" + movie.id)
-    val focusEffect = if (remote) Modifier.zIndex(if (focused) 1f else 0f).graphicsLayer {
-        scaleX = scale; scaleY = scale
-        shadowElevation = if (focused && !legacyTv) shadowPixels else 0f
-        ambientShadowColor = Mint.copy(alpha = .45f)
-        spotShadowColor = Color.Black.copy(alpha = .75f)
-        this.shape = shape
-    } else Modifier
-    Box(modifier.height(height).pressMotion().bringIntoViewRequester(visibleArea).onSizeChanged { focusSize = it }
-        .then(restoreFocus).then(focusEffect).onFocusChanged { focused = it.hasFocus; if (it.isFocused) onFocused?.invoke() }
-        .clip(shape).background(Panel).remoteHighlight(focused, shape)
-        .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick)) {
+        val restoreFocus = rememberPageFocus("movie:" + movie.id)
+        val rim = if (lightFocus) Modifier.drawWithCache {
+            val stroke = 2.dp.toPx()
+            val radius = androidx.compose.ui.geometry.CornerRadius(minOf(size.minDimension * .11f, 17.dp.toPx()) - stroke/2)
+            val style = androidx.compose.ui.graphics.drawscope.Stroke(stroke)
+            onDrawWithContent {
+                drawContent()
+                if (focused) drawRoundRect(Color(0xff79ccff), androidx.compose.ui.geometry.Offset(stroke/2,stroke/2),
+                    Size(size.width-stroke, size.height-stroke), radius, style = style)
+            }
+        } else Modifier.remoteHighlight(focused, shape)
+        Modifier.bringIntoViewRequester(visibleArea).onSizeChanged { focusSize = it }
+            .then(restoreFocus).zIndex(if (focused) 1f else 0f).graphicsLayer {
+                scaleX = scale; scaleY = scale
+                shadowElevation = if (focused && !lightFocus) shadowPixels else 0f
+                ambientShadowColor = Mint.copy(alpha = .45f)
+                spotShadowColor = Color.Black.copy(alpha = .75f)
+                this.shape = shape
+                clip = true
+            }.onFocusChanged { focused = it.hasFocus; if (it.isFocused) onFocused?.invoke() }
+            .then(rim)
+    } else if (onFocused != null) Modifier.onFocusChanged { if (it.isFocused) onFocused() } else Modifier
+    val click = if (lightFocus) Modifier.combinedClickable(
+        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+        indication = null, role = Role.Button, onClick = onClick, onLongClick = onLongClick)
+    else Modifier.combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick)
+    Box(modifier.height(height).pressMotion().then(if (remote) focusEffect else focusEffect.clip(shape)).then(click)) {
         StudioPoster(movie, Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .3f), Color.Black.copy(alpha = .92f)))))
+        Box(Modifier.fillMaxSize().background(posterShade))
         if (compact) Text("已收藏", Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(5.dp))
             .background(StudioColors.Red.copy(alpha = .85f)).padding(horizontal = 6.dp, vertical = 2.dp), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-        if (movie.cardBadge.isNotEmpty() && !compact) StudioBadge(movie.cardBadge, Modifier.align(Alignment.TopStart).padding(8.dp).widthIn(max = if (wide) (190 * unit).dp else 90.dp))
+        val badge = remember(movie, compact) { if (compact) "" else movie.cardBadge }
+        if (badge.isNotEmpty()) StudioBadge(badge, Modifier.align(Alignment.TopStart).padding(8.dp).widthIn(max = if (wide) (190 * unit).dp else 90.dp))
         if (movie.score.isNotEmpty() && !compact) StudioBadge(movie.score, Modifier.align(Alignment.TopEnd).padding(8.dp), gold = true, fontSize = if (wide) (22 * unit).toInt().coerceAtLeast(10) else 11)
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = if (compact) 6.dp else if (wide) (20 * unit).dp else 10.dp,
             vertical = if (compact) 6.dp else if (wide) (16 * unit).dp else 8.dp)) {
