@@ -161,6 +161,7 @@ fun TvShell(state: AppState, onNavigate: (Screen) -> Unit, onExit: () -> Unit,
     remoteControls: Boolean = true, restoresPageFocus: Boolean = false,
     requestStartupHero: () -> Boolean = { true }, onStartupHero: () -> Unit = {}, content: @Composable () -> Unit) {
     val homeFocus = remember { FocusRequester() }
+    val railTargets = remember { wideTabs.map { if (it.first == Screen.HOME) homeFocus else FocusRequester() } }
     val contentFocus = remember { FocusRequester() }
     val preferred = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
@@ -223,11 +224,12 @@ fun TvShell(state: AppState, onNavigate: (Screen) -> Unit, onExit: () -> Unit,
                         Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(0, ((itemHeight + gap) * position).roundToPx()) }
                             .fillMaxWidth().height(itemHeight).clip(capsule).background(selectionGlass))
                         Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-                            wideTabs.forEach { (route, label, icon) ->
-                                val requester = if (route == Screen.HOME) homeFocus else remember(route) { FocusRequester() }
+                            wideTabs.forEachIndexed { index, (route, label, icon) ->
+                                val requester = railTargets[index]
                                 val active = state.screen == route
                                 if (active) SideEffect { activeFocus = requester }
-                                TvMenuItem(label, icon, active, unit, itemHeight, requester) { navigate(route) }
+                                TvMenuItem(label, icon, active, unit, itemHeight, requester,
+                                    railTargets.getOrNull(index-1), railTargets.getOrNull(index+1)) { navigate(route) }
                             }
                         }
                     }
@@ -293,13 +295,26 @@ internal fun StudioExitDialog(onDismiss: () -> Unit, onExit: () -> Unit) {
 
 @Composable
 private fun TvMenuItem(label: String, icon: String, active: Boolean, unit: Float, height: androidx.compose.ui.unit.Dp, requester: FocusRequester,
-    onClick: () -> Unit) {
+    previous: FocusRequester?, next: FocusRequester?, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(50)
     Column(Modifier.fillMaxWidth().height(height).pressMotion().focusRequester(requester)
+        .focusProperties { up = previous ?: FocusRequester.Cancel; down = next ?: FocusRequester.Cancel }
         .onFocusChanged { focused = it.isFocused }
-        .clip(shape).remoteHighlight(focused, shape)
-        .semantics { selected = active }.clickable(role = Role.Tab, onClick = onClick),
+        .clip(shape).drawWithContent {
+            drawContent()
+            if (focused) {
+                val stroke = 2.dp.toPx()
+                drawRoundRect(Color(0xff79ccff), topLeft = androidx.compose.ui.geometry.Offset(stroke/2, stroke/2),
+                    size = androidx.compose.ui.geometry.Size(size.width-stroke, size.height-stroke),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius((size.minDimension-stroke)/2),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+            }
+        }
+        .semantics { selected = active }.clickable(
+            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+            indication = if (LocalTvMode.current) null else androidx.compose.foundation.LocalIndication.current,
+            role = Role.Tab, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         TabLabel(icon, label, active, (1.8f * unit).coerceIn(.85f, height.value / 44f))
     }

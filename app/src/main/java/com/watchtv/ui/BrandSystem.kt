@@ -30,16 +30,16 @@ internal fun Modifier.sheetSurface(shape: Shape = SheetShape, raised: Boolean = 
 
 // Rasterize the static gradients once at low resolution. The TV GPU only
 // samples a single texture while the list, focus ring or backdrop moves.
-internal fun Modifier.tvGradient(paint: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit) = drawWithCache {
+internal fun Modifier.tvGradient(visible: () -> Boolean = { true }, paint: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit) = drawWithCache {
     val pixels = IntSize(320, (320 * size.height / size.width.coerceAtLeast(1f)).toInt().coerceIn(1, 320))
     val bitmap = ImageBitmap(pixels.width, pixels.height)
     androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
         this, layoutDirection, Canvas(bitmap), pixels.toSize(), paint)
     bitmap.prepareToDraw()
-    onDrawBehind { drawImage(bitmap, dstSize = IntSize(size.width.toInt(), size.height.toInt())) }
+    onDrawBehind { if (visible()) drawImage(bitmap, dstSize = IntSize(size.width.toInt(), size.height.toInt())) }
 }
 
-internal fun Modifier.brandBackdrop(wide: Boolean = false, vivid: Boolean = true) = if (wide && !vivid) tvGradient { brandBrushes(size, true, false).forEach { drawRect(it) } } else drawWithCache {
+internal fun Modifier.brandBackdrop(wide: Boolean = false, vivid: Boolean = true, visible: () -> Boolean = { true }) = if (wide && !vivid) tvGradient(visible) { brandBrushes(size, true, false).forEach { drawRect(it) } } else drawWithCache {
     val brushes = brandBrushes(size, wide, vivid)
     onDrawBehind { brushes.forEach { drawRect(it) } }
 }

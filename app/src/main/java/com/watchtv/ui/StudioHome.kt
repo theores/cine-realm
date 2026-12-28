@@ -87,6 +87,10 @@ fun StudioHomeContent(state: AppState, wide: Boolean, onMovie: (Movie) -> Unit, 
     onRefresh: () -> Unit, onPlay: (Movie) -> Unit, onFavorite: (Movie) -> Unit, onSearch: () -> Unit, onHistory: () -> Unit = {}) {
     val featured = remember(state.home) { state.home.banners.ifEmpty { state.home.shelves.firstOrNull()?.movies.orEmpty().take(8) } }
     val savedIds = remember(state.favorites) { state.favorites.mapTo(hashSetOf()) { it.id } }
+    if (compactHome(state,wide)) {
+        TvHomeViewport(featured, state.home.shelves, savedIds, onMovie, onCategory, onPlay, onFavorite)
+        return
+    }
     val list = rememberLazyListState()
     val effects = LocalInteractionEffects.current
     val cardReturnFocus = LocalTvCardReturnFocus.current

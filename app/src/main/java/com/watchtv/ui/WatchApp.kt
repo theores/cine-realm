@@ -200,7 +200,11 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
                 // A disposed page must never register the incoming page's saveable key.
                 val snapshot = if (active) state else snapshots[page.key] ?: return@render
                 Box(Modifier.fillMaxSize()
-                    .then(if (snapshot.screen in listOf(Screen.PLAYER, Screen.LIVE_PLAYER)) Modifier.background(Color.Black) else Modifier.brandBackdrop(wide, false))
+                    .then(when {
+                        snapshot.screen in listOf(Screen.PLAYER, Screen.LIVE_PLAYER) -> Modifier.background(Color.Black)
+                        snapshot.screen == Screen.HOME && compactHome(snapshot,wide) -> Modifier
+                        else -> Modifier.brandBackdrop(wide, false)
+                    })
                     .then(if (!wide && isPrimaryPage(snapshot.screen, false))
                         Modifier.windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                     else Modifier.pageInsets(WindowLayout.immersive(wide, snapshot.screen, false) || snapshot.screen == Screen.STARTUP))
@@ -374,8 +378,9 @@ private fun PageScaffold(state: AppState, model: AppViewModel, first: FocusReque
             val retained = remember(state.server, state.settingsRevision) { linkedMapOf<String, AppState>() }
             val measured = remember(state.server, state.settingsRevision) { mutableSetOf<String>() }
             var preparedLibrary by remember(state.server, state.settingsRevision) { mutableStateOf<AppState?>(null) }
-            LaunchedEffect(route, state.category, state.page.movies, state.busy) {
-                if (route == "HOME" && "LIBRARY" !in retained && !state.busy && state.category.isNotBlank() && state.page.movies.isNotEmpty()) {
+            val prewarmLibrary = !useCompactTvRenderer()
+            LaunchedEffect(prewarmLibrary, route, state.category, state.page.movies, state.busy) {
+                if (prewarmLibrary && route == "HOME" && "LIBRARY" !in retained && !state.busy && state.category.isNotBlank() && state.page.movies.isNotEmpty()) {
                     withFrameNanos { }
                     kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
                         val queue = android.os.Looper.myQueue()
