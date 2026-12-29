@@ -450,6 +450,28 @@ class V3InteractionTest {
     }
 
     @Config(qualifiers = "w960dp-h540dp-land-mdpi")
+    @Test fun compactTvRailRestoresTheLastFocusedHomeShelfCard() {
+        val model = com.watchtv.AppViewModel(RuntimeEnvironment.getApplication(), false)
+        lateinit var input: InputModeManager
+        val state = AppState(screen = com.watchtv.Screen.HOME, home = Home(banners = movies.take(1),
+            shelves = listOf(Shelf("第一排", movies.drop(1).take(5)), Shelf("第二排", movies.drop(6).take(5)))))
+        compose.setContent {
+            input = LocalInputModeManager.current
+            CompositionLocalProvider(LocalLimitedRendering provides true) {
+                WatchTheme { Box(Modifier.requiredSize(960.dp, 540.dp)) { WatchApp(state, model, true) } }
+            }
+        }
+        compose.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
+        val hero = compose.onNodeWithContentDescription("样例0")
+        hero.performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        hero.assertIsFocused().performKeyInput { pressKey(Key.DirectionDown); pressKey(Key.DirectionDown) }
+        val card = compose.onNodeWithContentDescription("样例6")
+        card.assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
+        compose.onNodeWithText("首页").assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+        card.assertIsFocused()
+    }
+
+    @Config(qualifiers = "w960dp-h540dp-land-mdpi")
     @Test fun rightFromTvRailRestoresTheLastFocusedHomeShelfCard() {
         val model = com.watchtv.AppViewModel(RuntimeEnvironment.getApplication(), false)
         lateinit var input: InputModeManager

@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
         }
         val hasTelevisionFeature = packageManager.hasTelevisionFeature()
         val model = ViewModelProvider(this)[AppViewModel::class.java]
+        val limited = limitedRendering()
         setContent {
             val state by model.state.collectAsStateWithLifecycle()
             val fullscreenPlayback = state.screen in listOf(Screen.PLAYER, Screen.LIVE_PLAYER)
@@ -134,7 +135,9 @@ class MainActivity : ComponentActivity() {
             }
             val panel by model.accountPanel.collectAsStateWithLifecycle()
             SideEffect { frame.update(state, panel != null) }
-            WatchTheme { WatchApp(state, model, isTv) }
+            androidx.compose.runtime.CompositionLocalProvider(com.watchtv.ui.LocalLimitedRendering provides limited) {
+                WatchTheme { WatchApp(state, model, isTv) }
+            }
         }
     }
 }
