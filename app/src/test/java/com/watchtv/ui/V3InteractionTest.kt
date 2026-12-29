@@ -35,7 +35,7 @@ class V3InteractionTest {
     @get:Rule val compose = createComposeRule()
     private val movies = (0..14).map { Movie("$it", "样例$it") }
 
-    @Test fun foldedPhoneFiltersKeepSelectionAndReopen() {
+    @Test fun phoneFiltersStayVisibleWithoutRedundantSummary() {
         val state = AppState(category = "1", categories = listOf(Category("1", "电影")),
             filters = mapOf("year" to "2026"), page = MoviePage(movies,
                 filters = mapOf("year" to listOf(FilterOption("2026年", "2026")))))
@@ -44,10 +44,9 @@ class V3InteractionTest {
                 StudioLibraryContent(state, {}, { _, _ -> }, {}, {}, {})
             }
         } }
-        compose.onNodeWithTag("filter-summary").performClick()
-        compose.onNodeWithText("电影 · 2026年").assertIsDisplayed()
-        compose.onNodeWithText("年代").assertDoesNotExist()
-        compose.onNodeWithTag("filter-summary").performClick()
+        compose.onNodeWithTag("filter-summary").assertDoesNotExist()
+        compose.onNodeWithText("收起筛选").assertDoesNotExist()
+        compose.onNodeWithText("年代").assertIsDisplayed()
         compose.onNodeWithText("2026年").assertIsSelected()
     }
 
@@ -90,11 +89,53 @@ class V3InteractionTest {
         compose.onNodeWithText("样例2").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
             .performKeyInput { pressKey(Key.DirectionDown) }
         compose.mainClock.advanceTimeBy(800)
-        compose.onNodeWithText("2026年").assertIsNotDisplayed()
+        compose.onNodeWithText("样例7").assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+        compose.onNode(isFocused()).assert(hasText("样例12"))
+        compose.onNodeWithText("样例12").assertIsFocused().performKeyInput { pressKey(Key.DirectionUp) }
         compose.onNodeWithText("样例7").assertIsFocused().performKeyInput { pressKey(Key.DirectionUp) }
         compose.mainClock.advanceTimeBy(800)
-        compose.onNodeWithText("样例2").assertIsFocused()
+        compose.onNodeWithText("样例2").assertIsFocused().performKeyInput { pressKey(Key.DirectionUp) }
         compose.onNodeWithText("2026年").assertIsDisplayed()
+        compose.onNode(isFocused() and hasClickAction()).assertExists()
+    }
+
+    @Config(qualifiers = "w960dp-h540dp-land-mdpi")
+    @Test fun tvLibraryFastTraversalKeepsColumnAndNeverLeaksIntoRail() {
+        val model = com.watchtv.AppViewModel(RuntimeEnvironment.getApplication(), false)
+        val state = AppState(screen = com.watchtv.Screen.LIBRARY, autoLoad = false,
+            categories = listOf(Category("1", "电影")), category = "1",
+            page = MoviePage((0..46).map { Movie("id$it", "影片$it") }))
+        lateinit var input: InputModeManager
+        compose.setContent {
+            input = LocalInputModeManager.current
+            WatchTheme { Box(Modifier.requiredSize(960.dp, 540.dp)) { WatchApp(state, model, true) } }
+        }
+        compose.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
+        fun card(index: Int) = compose.onNodeWithText("影片$index")
+        card(4).performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        card(4).performKeyInput {
+            pressKey(Key.DirectionRight)
+            repeat(5) { pressKey(Key.DirectionDown) }
+        }
+        compose.onNode(isFocused()).assert(hasText("影片29"))
+        card(29).assertIsFocused().assertIsDisplayed()
+        card(29).performKeyInput { repeat(4) { pressKey(Key.DirectionDown) } }
+        // No item below the fifth column in the incomplete last row.
+        card(44).assertIsFocused().performKeyInput { repeat(3) { pressKey(Key.DirectionLeft) } }
+        card(41).assertIsFocused().performKeyInput { pressKey(Key.DirectionDown); pressKey(Key.DirectionRight) }
+        card(46).assertIsFocused().assertIsDisplayed().performKeyInput { repeat(7) { pressKey(Key.DirectionUp) } }
+        card(11).assertIsFocused().assertIsDisplayed().performKeyInput {
+            repeat(4) { pressKey(Key.DirectionDown) }
+            repeat(2) { pressKey(Key.DirectionUp) }
+            pressKey(Key.DirectionRight)
+        }
+        card(22).assertIsFocused().assertIsDisplayed().performKeyInput {
+            pressKey(Key.DirectionLeft)
+            repeat(2) { pressKey(Key.DirectionUp) }
+        }
+        card(11).assertIsFocused().performKeyInput { keyDown(Key.DirectionLeft); advanceEventTime(800); keyUp(Key.DirectionLeft) }
+        card(10).assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
+        compose.onNodeWithText("片库").assertIsFocused()
     }
 
     @Test fun televisionPosterFocusScrollKeepsScaledBottomInsideViewport() {
@@ -557,14 +598,18 @@ class V3InteractionTest {
     @Test fun wideGridStartsAtTopAfterSwitchingAwayAndBack() {
         val model = com.watchtv.AppViewModel(RuntimeEnvironment.getApplication(), false)
         val many = (0..149).map { Movie("many-$it", "大量$it") }
-        var state by mutableStateOf(AppState(screen = com.watchtv.Screen.LIBRARY, autoLoad = false,
-            home = Home(banners = movies.take(3)), page = MoviePage(many)))
-        compose.setContent { WatchTheme { Box(Modifier.requiredSize(960.dp, 540.dp)) { WatchApp(state, model, true) } } }
+        @Suppress("UNCHECKED_CAST")
+        val flow = model.javaClass.getDeclaredField("mutable").apply { isAccessible = true }
+            .get(model) as kotlinx.coroutines.flow.MutableStateFlow<AppState>
+        flow.value = AppState(screen = com.watchtv.Screen.LIBRARY, autoLoad = false, category = "1",
+            home = Home(banners = movies.take(3)), page = MoviePage(many), pageEntries = mapOf("LIBRARY" to 1))
+        compose.setContent { WatchTheme {
+            Box(Modifier.requiredSize(960.dp, 540.dp)) { WatchApp(model.state.collectAsState().value, model, true) }
+        } }
         compose.onNodeWithTag("library-grid").performScrollToIndex(90)
         compose.onNodeWithText("大量90").assertExists()
         fun switchTo(destination: com.watchtv.Screen) = compose.runOnIdle {
-            val key = com.watchtv.pageKey(destination)
-            state = state.copy(screen = destination, pageEntries = state.pageEntries + (key to ((state.pageEntries[key] ?: 0) + 1)))
+            model.navigate(destination)
         }
         switchTo(com.watchtv.Screen.HOME)
         compose.onNodeWithTag("library-grid").assertDoesNotExist()
@@ -861,8 +906,7 @@ class V3InteractionTest {
         compose.onAllNodesWithText("分组乙").onFirst().performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         compose.onAllNodesWithText("分组乙").onFirst().performKeyInput { pressKey(Key.DirectionRight) }
         compose.onNodeWithText("频道乙").assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
-        compose.onNodeWithContentDescription("查看频道乙节目单").assertIsFocused()
-            .performKeyInput { pressKey(Key.DirectionLeft) }
+        compose.onNodeWithContentDescription("查看频道乙节目单").assertDoesNotExist()
         compose.onNodeWithText("频道乙").assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
         compose.onAllNodesWithText("分组乙").onFirst().assertIsFocused()
     }
@@ -1183,8 +1227,15 @@ class V3InteractionTest {
         group.performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         group.performKeyInput { pressKey(Key.DirectionCenter) }
         compose.onNodeWithTag("t9-choice-K").assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
+        compose.mainClock.autoAdvance = false
         compose.onNodeWithTag("t9-choice-J").assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
         group.assertIsFocused()
+        repeat(3) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithTag("tv-search-query").assertIsNotFocused()
+            group.assertIsFocused()
+        }
+        compose.mainClock.autoAdvance = true
         compose.onNodeWithTag("tv-search-query").assertTextEquals("J")
         compose.mainClock.advanceTimeBy(400)
         compose.runOnIdle { assertTrue(previews.isEmpty()); assertTrue(submissions.isEmpty()) }

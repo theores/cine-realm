@@ -23,15 +23,20 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.first
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import androidx.compose.ui.layout.BeyondBoundsLayout
+import androidx.compose.ui.layout.ModifierLocalBeyondBoundsLayout
+import androidx.compose.ui.modifier.modifierLocalConsumer
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -184,11 +189,83 @@ internal fun SearchCategoryFilters(search: SearchInputState, movies: List<Movie>
     }
 }
 
+private class LibraryFocusTargets(private val scope: CoroutineScope, private val grid: LazyGridState) {
+    var pending: Int? = null
+        private set
+    private var delivery: kotlinx.coroutines.Job? = null
+
+    fun cancel() {
+        delivery?.cancel()
+        pending = null
+    }
+
+    val cards = mutableMapOf<Int, FocusRequester>()
+    var layout: BeyondBoundsLayout? = null
+
+    fun move(from: Int, to: Int) {
+        if (pending == null && cards[to]?.requestFocus() == true) return
+        // Repeats may arrive before the next row has been placed. Base them on the
+        // intended cell, then resolve the final destination once, on the next frame.
+        pending = to
+        if (delivery?.isActive == true) return
+        delivery = scope.launch {
+            try {
+                deliver(from)
+            } finally {
+                pending = null
+            }
+        }
+    }
+
+    private suspend fun deliver(from: Int) {
+        withFrameNanos { }
+        while (true) {
+            val goal = pending ?: return
+            if (cards[goal]?.requestFocus() != true && !placeRow(from, goal)) {
+                // A very long burst can exceed the grid's beyond-bounds window.
+                val item = goal + 1 // the filter header occupies index 0
+                if (item >= grid.layoutInfo.totalItemsCount) break
+                grid.scrollToItem(item)
+                withFrameNanos { }
+                if (pending == goal) cards[goal]?.requestFocus()
+            }
+            if (pending == goal) break
+        }
+    }
+
+    private fun placeRow(from: Int, to: Int): Boolean {
+        // Let the grid place just the missing row. Do not run a second scroll or
+        // allow spatial search to choose a different column or the navigation rail.
+        val direction = if (to > from) BeyondBoundsLayout.LayoutDirection.Below else BeyondBoundsLayout.LayoutDirection.Above
+        return layout?.layout(direction) {
+            val target = cards[to]
+            when {
+                target != null -> target.requestFocus()
+                hasMoreContent -> null
+                else -> false
+            }
+        } == true
+    }
+}
+
+// Keep the focus ring inside the viewport in the grid's own scroll pass.
+@OptIn(ExperimentalFoundationApi::class)
+private object LibraryFocusScroll : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val margin = minOf(size * (PosterFocusScale - 1f) / 2f + 2f, ((containerSize - size) / 2f).coerceAtLeast(0f))
+        return when {
+            size >= containerSize && offset <= 0 && offset + size >= containerSize -> 0f
+            offset < margin -> offset - margin
+            offset + size > containerSize - margin -> offset + size - containerSize + margin
+            else -> 0f
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter: (String, String) -> Unit,
     onMovie: (Movie) -> Unit, onMore: () -> Unit, onRetry: () -> Unit) {
-    var folded by rememberSaveable { mutableStateOf(false) }
-    val directoryScope = rememberCoroutineScope()
     var extraOpen by rememberSaveable { mutableStateOf(false) }
     var savedFilters by remember(state.server, state.category) { mutableStateOf(state.page.filters) }
     if (state.page.filters.isNotEmpty()) SideEffect { savedFilters = state.page.filters }
@@ -224,71 +301,30 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
     val unit = if (wide) LocalStudioScale.current else 1f
     val focusGutter = posterFocusGutter()
     val columns = if (wide) 5 else 3
-    val tvLayout = wide && LocalTvMode.current
-    val animateFilters = LocalInteractionEffects.current && !LocalReduceEffects.current
-    val topGuard = with(LocalDensity.current) { focusGutter.roundToPx() }
-    var focusedRow by remember(query, pageActive, tvLayout) { mutableIntStateOf(-1) }
-    var filterHeight by remember(query, tvLayout) { mutableIntStateOf(0) }
-    val filterEntry = remember { FocusRequester() }
-    var filterMotion by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    DisposableEffect(query, pageActive, tvLayout) {
-        onDispose { filterMotion?.cancel() }
-    }
-    fun moveFilters(show: Boolean, explicit: Boolean = false) {
-        filterMotion?.cancel()
-        filterMotion = directoryScope.launch {
-            // Wait for the card's bring-into-view request. Two simultaneous scrolls
-            // cancel each other, especially when the second row is partly visible.
-            withFrameNanos { }
-            snapshotFlow { grid.isScrollInProgress }.first { !it }
-            val layout = grid.layoutInfo
-            if (!explicit) {
-                // Never pull a focused poster back under the bottom of a short screen.
-                val first = layout.visibleItemsInfo.firstOrNull { it.index == 1 } ?: return@launch
-                if (!show && first.size.height * 2 + layout.mainAxisItemSpacing + topGuard * 2 >
-                    layout.viewportSize.height) return@launch
-                if (!show && first.offset.y - layout.viewportStartOffset <= topGuard) return@launch
-                if (show && filterHeight + layout.mainAxisItemSpacing + first.size.height + topGuard >
-                    layout.viewportEndOffset) return@launch
-            }
-            val offset = if (show) 0 else (layout.beforeContentPadding - topGuard).coerceAtLeast(0)
-            val item = if (show) 0 else 1
-            if (animateFilters) grid.animateScrollToItem(item, offset) else grid.scrollToItem(item, offset)
-            if (explicit && show) {
-                withFrameNanos { }
-                if (layout.totalItemsCount > 0 && grid.layoutInfo.visibleItemsInfo.any { it.index == 0 }) filterEntry.requestFocus()
+    val menu = LocalMenuFocus.current
+    val scope = rememberCoroutineScope()
+    val targets = if (LocalTvMode.current || LocalRemoteControls.current)
+        remember(grid, query, columns) { LibraryFocusTargets(scope, grid) } else null
+    DisposableEffect(targets, pageActive) { onDispose { targets?.cancel() } }
+    val boundary = if (targets == null) Modifier else Modifier.focusProperties {
+        onExit = {
+            when (requestedFocusDirection) {
+                FocusDirection.Up, FocusDirection.Down, FocusDirection.Right -> cancelFocusChange()
+                else -> targets.cancel()
             }
         }
     }
-    val activeFilters = remember(available, state.filters, state.category, state.categories) {
-        buildList {
-            state.categories.firstOrNull { it.id == state.category }?.name?.let { add(it) }
-            for ((key, value) in state.filters) if (value.isNotBlank()) {
-                available.entries.firstOrNull { it.key.equals(key,true) }?.value?.firstOrNull { it.value == value }?.let { add(it.name) }
-            }
-        }.joinToString(" · ").ifBlank { "全部影片" }
-    }
-    val targets = if (LocalTvMode.current || LocalRemoteControls.current)
-        remember(grid, query) { mutableMapOf<Int, FocusRequester>() } else null
-    LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize().pageScroll().testTag("library-grid"), state = grid,
-        contentPadding = PaddingValues(start = if (wide) focusGutter else 16.dp, end = if (wide) focusGutter else 16.dp,
-            top = if (wide) (80 * unit).dp else 10.dp, bottom = if (wide) (36 * unit).dp else 90.dp),
-        horizontalArrangement = Arrangement.spacedBy(if (wide) (36 * unit).dp else 10.dp), verticalArrangement = Arrangement.spacedBy(maxOf(10.dp, focusGutter))) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Column(Modifier.fillMaxWidth().then(if (tvLayout) Modifier.onSizeChanged { filterHeight = it.height }
-                .focusRequester(filterEntry).focusGroup() else Modifier)
-                .then(if (wide) Modifier.sheetSurface()
-                .padding(horizontal = (30 * unit).dp, vertical = (22 * unit).dp) else Modifier)
-                .padding(bottom = if (wide) 0.dp else 6.dp), verticalArrangement = Arrangement.spacedBy(if (wide) (18 * unit).dp else 8.dp)) {
-                if (!wide && available.isNotEmpty()) {
-                    Row(Modifier.fillMaxWidth().testTag("filter-summary").tvRowFocus().clickable(role = Role.Button) { folded = !folded }
-                        .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(activeFilters, Modifier.weight(1f), color = StudioColors.Primary, fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(if (folded) "展开筛选" else "收起筛选", color = Mint, fontSize = 13.sp)
-                    }
-                }
-                if (wide || !folded || available.isEmpty()) {
+    CompositionLocalProvider(LocalBringIntoViewSpec provides
+        if (targets != null) LibraryFocusScroll else LocalBringIntoViewSpec.current) {
+        LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize().pageScroll().testTag("library-grid").then(boundary), state = grid,
+            contentPadding = PaddingValues(start = if (wide) focusGutter else 16.dp, end = if (wide) focusGutter else 16.dp,
+                top = if (wide) (80 * unit).dp else 10.dp, bottom = if (wide) (36 * unit).dp else 90.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (wide) (36 * unit).dp else 10.dp), verticalArrangement = Arrangement.spacedBy(maxOf(10.dp, focusGutter))) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(Modifier.fillMaxWidth().focusGroup()
+                    .then(if (wide) Modifier.sheetSurface()
+                    .padding(horizontal = (30 * unit).dp, vertical = (22 * unit).dp) else Modifier)
+                    .padding(bottom = if (wide) 0.dp else 6.dp), verticalArrangement = Arrangement.spacedBy(if (wide) (18 * unit).dp else 8.dp)) {
                     FilterRow("类型", state.categories.map { it.id to it.name }, state.category, wide, onCategory)
                     listOf("area" to "地区", "year" to "年代", "sort" to "排序").forEach { (key, label) ->
                         val actual = available.entries.firstOrNull { it.key.equals(key, true) }
@@ -310,57 +346,48 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
                     }
                 }
             }
-        }
-        itemsIndexed(state.page.movies, key = { _, movie -> movie.id }, contentType = { _, _ -> "poster" }) { index, movie ->
-            val restore = if (entryFocus == null) Modifier else {
-                val restoresFocus by remember(movie.id, query) { derivedStateOf { movie.id == lastFocusedMovie } }
-                if (restoresFocus) Modifier.focusRequester(entryFocus) else Modifier
-            }
-            // Only shortcut mounted neighbours. Compose still owns off-screen search and edge exits.
-            val arrows = if (targets == null) Modifier else {
-                val target = remember { FocusRequester() }
-                DisposableEffect(targets, index) {
-                    targets[index] = target
-                    onDispose { if (targets[index] === target) targets.remove(index) }
+            itemsIndexed(state.page.movies, key = { _, movie -> movie.id }, contentType = { _, _ -> "poster" }) { index, movie ->
+                val restore = if (entryFocus == null) Modifier else {
+                    val restoresFocus by remember(movie.id, query) { derivedStateOf { movie.id == lastFocusedMovie } }
+                    if (restoresFocus) Modifier.focusRequester(entryFocus) else Modifier
                 }
-                Modifier.focusRequester(target).onPreviewKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    val next = when (event.key) {
-                        Key.DirectionLeft -> if (index % columns > 0) index - 1 else return@onPreviewKeyEvent false
-                        Key.DirectionRight -> if (index % columns < columns - 1) index + 1 else return@onPreviewKeyEvent false
-                        Key.DirectionUp -> {
-                            if (tvLayout && index < columns && grid.firstVisibleItemIndex > 0) {
-                                moveFilters(true, explicit = true)
-                                return@onPreviewKeyEvent true
-                            }
-                            index - columns
-                        }
-                        Key.DirectionDown -> index + columns
-                        else -> return@onPreviewKeyEvent false
+                val arrows = if (targets == null) Modifier else {
+                    val target = remember { FocusRequester() }
+                    DisposableEffect(targets, index) {
+                        targets.cards[index] = target
+                        onDispose { if (targets.cards[index] === target) targets.cards.remove(index) }
                     }
-                    targets[next]?.requestFocus() == true
+                    Modifier.modifierLocalConsumer { ModifierLocalBeyondBoundsLayout.current?.let { targets.layout = it } }
+                        .focusRequester(target).onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown || !pageActive) return@onPreviewKeyEvent false
+                            val count = state.page.movies.size
+                            val current = targets.pending ?: index
+                            val column = current % columns
+                            val next = when (event.key) {
+                                Key.DirectionLeft -> if (column > 0) current - 1 else {
+                                    if (targets.pending != null) return@onPreviewKeyEvent true
+                                    if (event.nativeKeyEvent.repeatCount == 0) menu?.invoke()
+                                    return@onPreviewKeyEvent true
+                                }
+                                Key.DirectionRight -> if (column < columns - 1 && current + 1 < count) current + 1
+                                    else return@onPreviewKeyEvent true
+                                Key.DirectionUp -> if (current >= columns) current - columns else return@onPreviewKeyEvent targets.pending != null
+                                Key.DirectionDown -> if (current + columns < count) current + columns
+                                    else return@onPreviewKeyEvent current - column + columns < count || state.pageError == null
+                                else -> return@onPreviewKeyEvent false
+                            }
+                            targets.move(index, next)
+                            true
+                        }
                 }
+                MovieCard(movie, Modifier.fillMaxWidth().then(restore).then(arrows), gridFocus = targets != null,
+                    onFocused = if (entryFocus == null) null else ({ if (pageActive) lastFocusedMovie = movie.id }),
+                    onClick = { onMovie(movie) })
             }
-            MovieCard(movie, Modifier.fillMaxWidth().then(restore).then(arrows),
-                onFocused = if (!tvLayout && entryFocus == null) null else ({
-                    if (pageActive) {
-                        lastFocusedMovie = movie.id
-                        val row = index / columns
-                        if (tvLayout && row != focusedRow) {
-                            when {
-                                row == 1 && focusedRow == 0 -> moveFilters(false)
-                                row == 0 && focusedRow == 1 -> moveFilters(true)
-                                else -> filterMotion?.cancel()
-                            }
-                            focusedRow = row
-                        }
-                    }
-                }),
-                onClick = { onMovie(movie) })
+            if (state.busy) item(span = { GridItemSpan(maxLineSpan) }) { LocalLoading("正在准备影片…") }
+            else if (state.pageError != null) item(span = { GridItemSpan(maxLineSpan) }) { PageRetry(onMore) }
+            if (!state.busy && state.page.movies.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { PageEmptyState("library", "暂无影片", state.categoryError ?: "试试其他分类或筛选条件") { FocusButton("重试", onClick = onRetry) } }
         }
-        if (state.busy) item(span = { GridItemSpan(maxLineSpan) }) { LocalLoading("正在准备影片…") }
-        else if (state.pageError != null) item(span = { GridItemSpan(maxLineSpan) }) { PageRetry(onMore) }
-        if (!state.busy && state.page.movies.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { PageEmptyState("library", "暂无影片", state.categoryError ?: "试试其他分类或筛选条件") { FocusButton("重试", onClick = onRetry) } }
     }
 }
 

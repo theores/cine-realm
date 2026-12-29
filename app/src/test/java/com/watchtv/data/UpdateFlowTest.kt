@@ -86,6 +86,80 @@ class UpdateFlowTest {
         }
     }
 
+    @Config(sdk = [21, 33])
+    @Test fun channelStatusAndTlsFailureAreNotHiddenByOfflineGithub() {
+        val app = RuntimeEnvironment.getApplication()
+        val prefs = app.getSharedPreferences("installation", 0)
+        compose.setContent { }
+        val checks = AtomicInteger()
+        val base = newUpdateClient()
+        assertSame(SourceTls.client.sslSocketFactory, base.sslSocketFactory)
+        assertTrue(base.followRedirects)
+        assertFalse(base.followSslRedirects)
+        val client = base.newBuilder().addInterceptor { chain ->
+            val request = chain.request()
+            if (request.url.host == "api.github.com") throw java.io.IOException("unreachable")
+            assertEquals("https://site.example/api/cine-realm/status", request.url.toString())
+            val data = when (checks.incrementAndGet()) {
+                1 -> """{"data":{"version":"v0.0.0","latest":"v2099.0.0","checking":true}}"""
+                2 -> throw javax.net.ssl.SSLHandshakeException("certificate")
+                3 -> throw java.net.SocketTimeoutException()
+                4 -> """{"data":{"version":"","checking":true}}"""
+                else -> """{"data":{"version":"v${BuildConfig.VERSION_NAME}"}}"""
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(data.toResponseBody()).build()
+        }.build()
+        val updates = AppUpdates(app, client)
+        // The channel binding can become available after the updater is constructed.
+        prefs.edit().putString("origin", "https://site.example").commit()
+        fun checkNow(): UpdateState {
+            compose.runOnIdle { updates.checkForUpdates(true) }
+            compose.waitUntil(10_000) { compose.waitForIdle(); updates.state.value?.step != Step.Checking }
+            return requireNotNull(updates.state.value)
+        }
+        try {
+            assertTrue(checkNow().message.contains("同步 v2099.0.0"))
+            assertTrue(checkNow().message.contains("安全连接"))
+            assertTrue(checkNow().message.contains("超时"))
+            assertEquals(Step.Syncing, checkNow().step)
+            assertEquals(Step.Current, checkNow().step)
+            assertEquals(5, checks.get())
+        } finally {
+            updates.close()
+            prefs.edit().remove("origin").commit()
+        }
+    }
+
+    @Test fun officialReleaseIsStillAvailableWhileTheChannelIsSyncing() {
+        compose.setContent { }
+        val app = RuntimeEnvironment.getApplication()
+        val prefs = app.getSharedPreferences("installation", 0)
+        prefs.edit().putString("origin", "https://site.example").commit()
+        val apk = "https://github.com/${BuildConfig.REPO}/releases/download/v2099.0.0/cine-realm-2099.0.0.apk"
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val payload = when (request.url.host) {
+                "site.example" -> """{"data":{"version":"v1.0.0","latest":"v2099.0.0","checking":true}}"""
+                "api.github.com" -> """{"tag_name":"v2099.0.0","assets":[{"name":"cine-realm-2099.0.0.apk",
+                    "browser_download_url":"$apk","digest":"sha256:${"d".repeat(64)}","size":512}]}"""
+                else -> error("unexpected host")
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(payload.toResponseBody()).build()
+        }.build()
+        val updates = AppUpdates(app, client)
+        try {
+            compose.runOnIdle { updates.checkForUpdates(true) }
+            compose.waitUntil(10_000) { compose.waitForIdle(); updates.state.value?.step != Step.Checking }
+            assertEquals(Step.Available, updates.state.value?.step)
+            assertEquals(apk, updates.state.value?.release?.url)
+        } finally {
+            updates.close()
+            prefs.edit().remove("origin").commit()
+        }
+    }
+
     @Test fun manualCheckMakesOneRequestAndReportsCurrentThenOffersUpgrade() {
         val app = RuntimeEnvironment.getApplication()
         val prefs = app.getSharedPreferences("installation", 0)

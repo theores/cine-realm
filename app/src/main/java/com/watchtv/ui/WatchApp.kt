@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import com.watchtv.AppState
 import com.watchtv.AppViewModel
 import com.watchtv.Screen
+import com.watchtv.nextPageEntries
 import com.watchtv.applySystemBars
 
 @Composable
@@ -407,7 +408,7 @@ private fun PageScaffold(state: AppState, model: AppViewModel, first: FocusReque
                         queue.addIdleHandler(idle)
                         continuation.invokeOnCancellation { queue.removeIdleHandler(idle) }
                     }
-                    preparedLibrary = state.copy(screen = Screen.LIBRARY)
+                    preparedLibrary = state.copy(screen = Screen.LIBRARY, pageEntries = state.nextPageEntries(Screen.LIBRARY))
                 }
             }
             if (state.screen != Screen.MINE) retained[route] = state

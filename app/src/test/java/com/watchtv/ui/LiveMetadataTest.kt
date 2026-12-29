@@ -60,7 +60,7 @@ class LiveMetadataTest {
         compose.onNodeWithText("节目 0").assertIsDisplayed()
     }
 
-    @Test fun guideOpensFullDayWithoutPlayingChannelAndShowsCurrentAndNext() {
+    @Test fun portraitDirectoryShowsCurrentNextAndOpensTheChannelOnly() {
         var plays = 0
         compose.setContent { WatchTheme { CompositionLocalProvider(LocalLiveGuide provides LiveGuideUiState(nowMs = now)) {
             Box(Modifier.requiredSize(393.dp, 774.dp)) { StudioLiveContent(listOf(ChannelPresentation("频道甲", "央视", schedule = schedule))) { plays++ } }
@@ -69,15 +69,10 @@ class LiveMetadataTest {
         compose.onNodeWithTag("programme-progress", useUnmergedTree = true).assertIsDisplayed()
             .assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(.5f, 0f..1f))
         compose.onNode(hasText("下午节目", substring = true)).assertIsDisplayed()
-        compose.onNodeWithContentDescription("查看频道甲节目单").performTouchInput { click(center) }
-        compose.onNodeWithTag("live-programme-dialog").assertIsDisplayed()
-        compose.onNodeWithText("频道甲 · 节目单").assertExists()
-        compose.onNodeWithTag("live-programme-list").performScrollToIndex(3)
-        compose.onNodeWithText("晚间节目").assertIsDisplayed()
-        compose.onNodeWithTag("live-programme-list").performScrollToIndex(0)
-        compose.onNodeWithText("早间节目").assertIsDisplayed()
-        compose.onNodeWithContentDescription("关闭面板").performClick()
-        compose.runOnIdle { assertEquals(0, plays) }
+        compose.onNodeWithContentDescription("查看频道甲节目单").assertDoesNotExist()
+        compose.onNodeWithText("频道甲").performTouchInput { click(center) }
+        compose.onNodeWithTag("live-programme-dialog").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(1, plays) }
     }
 
     @Test fun playerChannelPanelAlsoOffersGuideWithoutChangingChannel() {
@@ -90,6 +85,13 @@ class LiveMetadataTest {
         compose.onNodeWithContentDescription("频道列表").performClick()
         compose.onNodeWithContentDescription("查看频道甲节目单").performClick()
         compose.onNodeWithTag("live-programme-dialog").assertIsDisplayed()
+        compose.onNodeWithText("频道甲 · 节目单").assertExists()
+        compose.onNodeWithTag("live-programme-list").performScrollToIndex(3)
+        compose.onNodeWithText("晚间节目").assertIsDisplayed()
+        compose.onNodeWithTag("live-programme-list").performScrollToIndex(0)
+        compose.onNodeWithText("早间节目").assertIsDisplayed()
+        compose.onAllNodesWithContentDescription("关闭面板").onLast().performClick()
+        compose.onNodeWithTag("live-programme-dialog").assertDoesNotExist()
         compose.runOnIdle { assertEquals("", chosen) }
     }
 

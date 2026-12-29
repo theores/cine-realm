@@ -25,6 +25,11 @@ enum class Screen { STARTUP, SETUP, HOME, LIBRARY, LIVE, LIVE_SOURCES, LIVE_PLAY
 
 fun pageKey(screen: Screen): String = screen.name
 
+internal fun AppState.nextPageEntries(screen: Screen): Map<String, Int> {
+    val key = pageKey(screen)
+    return pageEntries + (key to ((pageEntries[key] ?: 0) + 1))
+}
+
 @Immutable
 data class AppState(
     val screen: Screen = Screen.STARTUP,
@@ -777,7 +782,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         mutable.update { old ->
             val it = if (changingTab) browsing.restore(old, screen) else old
             it.copy(screen = screen, busy = false, error = null, restoringNavigation = !recordReturn,
-            pageEntries = if (recordReturn && screen != from && (!tab || pageKey(screen) !in it.pageEntries && screen != Screen.HOME)) it.pageEntries + (pageKey(screen) to ((it.pageEntries[pageKey(screen)] ?: 0) + 1)) else it.pageEntries,
+            pageEntries = if (recordReturn && screen != from) it.nextPageEntries(screen) else it.pageEntries,
             backNavigationId = it.backNavigationId + if (recordReturn) 0 else 1,
             detailPlaybackRequested = it.detailPlaybackRequested && screen in listOf(Screen.DETAIL, Screen.PLAYER),
             livePlayback = if (screen in listOf(Screen.LIVE, Screen.LIVE_PLAYER)) it.livePlayback else null) }
@@ -969,7 +974,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         flushPlayback()
         val resumeRecord = state.value.history.find { it.movie.id == movie.id }
         mutable.update { it.copy(screen = Screen.DETAIL, restoringNavigation = false, detail = PlayInfo(movie, emptyList(), "", 0, ""), detailPlaybackRequested = false,
-            pageEntries = it.pageEntries + (pageKey(Screen.DETAIL) to ((it.pageEntries[pageKey(Screen.DETAIL)] ?: 0) + 1)),
+            pageEntries = it.nextPageEntries(Screen.DETAIL),
             playbackSnapshot = null, danmaku = emptyList(), danmakuMedia = null, danmakuStatus = "", lineProbes = emptyMap(), lineProbeEpisodes = emptyMap(), lineChoiceMessage = "",
             resumeMs = PlaybackPolicy.resumePosition(resumeRecord)) }
         retry = { openMovieInternal(movie, startPlayback) }

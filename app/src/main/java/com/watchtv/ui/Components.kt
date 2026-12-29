@@ -1,6 +1,7 @@
 package com.watchtv.ui
 
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import kotlinx.coroutines.launch
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -116,7 +117,7 @@ val LocalPreferredContentFocus = staticCompositionLocalOf<FocusRequester?> { nul
 internal val LocalTvCardReturnFocus = staticCompositionLocalOf<FocusRequester?> { null }
 val LocalMenuFocus = staticCompositionLocalOf<(() -> Unit)?> { null }
 
-internal const val PosterFocusScale = 1.08f
+internal const val PosterFocusScale = 1.055f
 
 @Composable
 internal fun posterFocusGutter(): Dp = if (LocalWideMode.current && (LocalTvMode.current || LocalRemoteControls.current))
@@ -270,26 +271,25 @@ private val posterShade = Brush.verticalGradient(listOf(Color.Transparent, Color
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MovieCard(movie: Movie, modifier: Modifier = Modifier, onFocused: (() -> Unit)? = null, compact: Boolean = false,
-    posterHeight: androidx.compose.ui.unit.Dp? = null, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+    posterHeight: androidx.compose.ui.unit.Dp? = null, onLongClick: (() -> Unit)? = null, gridFocus: Boolean = false, onClick: () -> Unit) {
     val remote = LocalTvMode.current || LocalRemoteControls.current
     val wide = LocalWideMode.current
     val unit = LocalStudioScale.current
     val shape = posterCardShape
     val height = posterHeight ?: if (compact) 120.dp else if (wide) (390 * unit).dp else 165.dp
-    val lightFocus = remote && (LocalLimitedRendering.current || LocalReduceEffects.current)
+    val lightFocus = LocalTvMode.current || remote && (LocalLimitedRendering.current || LocalReduceEffects.current)
     val titleFocus = remember { mutableStateOf(false) }
     val focusEffect = if (remote) {
         var focused by titleFocus
-        val scale by animateFloatAsState(if (focused) PosterFocusScale else 1f,
-            when {
-                !LocalInteractionEffects.current -> androidx.compose.animation.core.snap()
-                lightFocus -> androidx.compose.animation.core.tween(145)
-                else -> androidx.compose.animation.core.spring(dampingRatio = .87f, stiffness = 520f)
-            }, label = "posterFocus")
-        val visibleArea = remember { BringIntoViewRequester() }
+        // Only animate the two cards whose focus changed. The draw layer reads the
+        // animated value directly, so a key repeat need not rebuild the poster.
+        val scale = remember { Animatable(1f) }
+        val motion = rememberCoroutineScope()
+        val effects = LocalInteractionEffects.current
+        val visibleArea = if (gridFocus) null else remember { BringIntoViewRequester() }
         var focusSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
         val shadowPixels = with(LocalDensity.current) { (14 * unit).dp.toPx() }
-        if (focused) LaunchedEffect(height, unit) {
+        if (visibleArea != null && focused) LaunchedEffect(height, unit) {
             if (focusSize == androidx.compose.ui.unit.IntSize.Zero) withFrameNanos { }
             val size = focusSize
             if (size.width > 0 && size.height > 0) {
@@ -310,16 +310,29 @@ fun MovieCard(movie: Movie, modifier: Modifier = Modifier, onFocused: (() -> Uni
                     Size(size.width-stroke, size.height-stroke), radius, style = style)
             }
         } else Modifier.remoteHighlight(focused, shape)
-        Modifier.bringIntoViewRequester(visibleArea).onSizeChanged { focusSize = it }
-            .then(restoreFocus).zIndex(if (focused) 1f else 0f).graphicsLayer {
-                scaleX = scale; scaleY = scale
-                shadowElevation = if (focused && !lightFocus) shadowPixels else 0f
+        val visibility = if (visibleArea == null) Modifier else
+            Modifier.bringIntoViewRequester(visibleArea).onSizeChanged { focusSize = it }
+        visibility.then(restoreFocus).then(if (gridFocus) Modifier else Modifier.zIndex(if (focused) 1f else 0f)).graphicsLayer {
+                scaleX = scale.value; scaleY = scale.value
+                shadowElevation = if (!lightFocus && focused) shadowPixels else 0f
                 ambientShadowColor = Mint.copy(alpha = .45f)
                 spotShadowColor = Color.Black.copy(alpha = .75f)
                 this.shape = shape
                 clip = true
-            }.onFocusChanged { focused = it.hasFocus; if (it.isFocused) onFocused?.invoke() }
-            .then(rim)
+            }.onFocusChanged { state ->
+                if (focused != state.hasFocus) {
+                    focused = state.hasFocus
+                    val destination = if (focused) PosterFocusScale else 1f
+                    motion.launch {
+                        when {
+                            !effects -> scale.snapTo(destination)
+                            lightFocus -> scale.animateTo(destination, androidx.compose.animation.core.tween(165))
+                            else -> scale.animateTo(destination, androidx.compose.animation.core.spring(dampingRatio = .87f, stiffness = 520f))
+                        }
+                    }
+                }
+                if (state.isFocused) onFocused?.invoke()
+            }.then(rim)
     } else if (onFocused != null) Modifier.onFocusChanged { if (it.isFocused) onFocused() } else Modifier
     val click = if (lightFocus) Modifier.combinedClickable(
         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -355,11 +368,11 @@ private fun androidx.compose.foundation.layout.BoxScope.MovieCardContent(
 // Read focus here so moving the remote doesn't recompose the poster and badges.
 @Composable
 private fun MovieCardTitle(name: String, focus: State<Boolean>, allowMarquee: Boolean, compact: Boolean, wide: Boolean, unit: Float) {
-    val marquee = focus.value && allowMarquee
+    val marquee = allowMarquee && focus.value
     Text(name, if (marquee) Modifier.basicMarquee(iterations = 1, initialDelayMillis = 850) else Modifier,
         color = Color.White, fontSize = if (compact) 11.sp else if (wide) (29 * unit).sp else 13.sp,
         lineHeight = if (wide) (35 * unit).sp else 17.sp, fontWeight = FontWeight.Bold,
-        maxLines = if (focus.value && !marquee) 2 else 1, overflow = TextOverflow.Ellipsis)
+        maxLines = if (LocalTvMode.current || (focus.value && !marquee)) 2 else 1, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable

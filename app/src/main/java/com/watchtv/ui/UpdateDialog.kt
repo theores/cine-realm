@@ -28,8 +28,8 @@ internal fun UpdateDialog(updater: AppUpdates, allowDialog: Boolean = true) {
     val value by updater.state.collectAsStateWithLifecycle(minActiveState = androidx.lifecycle.Lifecycle.State.RESUMED)
     val state = value ?: return
     if (state.hidden || state.step == Step.Checking) return
-    if (state.step == Step.Current) {
-        FeedbackPill("已是最新版本") {
+    if (state.step == Step.Current || state.step == Step.Syncing) {
+        FeedbackPill(if (state.step == Step.Current) "已是最新版本" else state.message) {
             if (updater.state.value === state) updater.close()
         }
         return
@@ -42,7 +42,7 @@ internal fun UpdateDialog(updater: AppUpdates, allowDialog: Boolean = true) {
         if (autoInstall && state.step == Step.Ready && state.justDownloaded) updater.install(context, requireNotNull(release), automatic = true)
     }
     val title = when (state.step) {
-        Step.Checking, Step.Current -> return
+        Step.Checking, Step.Current, Step.Syncing -> return
         Step.Failed -> if (release == null) "无法检查更新" else "更新未完成"
         Step.Available -> "发现新版本"
         Step.Downloading -> "正在下载"

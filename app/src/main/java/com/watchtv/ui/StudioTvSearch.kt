@@ -52,7 +52,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
 import com.watchtv.AppState
 import com.watchtv.data.Movie
@@ -102,7 +101,6 @@ internal fun StudioTvSearchContent(state: AppState, onSearch: (String, String) -
     val fieldScroll = androidx.compose.foundation.rememberScrollState()
     var fieldLayout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
     var openedGroup by remember(state.searchSession) { mutableStateOf<String?>(null) }
-    var restoreGroup by remember(state.searchSession) { mutableStateOf<String?>(null) }
     val keys = if (t9) T9SearchKeys else FullSearchKeys
     val keyFocus = remember(t9) { keys.associateWith { FocusRequester() } }
     var lastKey by rememberSaveable(state.searchSession) { mutableStateOf("A") }
@@ -132,12 +130,6 @@ internal fun StudioTvSearchContent(state: AppState, onSearch: (String, String) -
                 keyboard?.show()
             }
         }
-    }
-    LaunchedEffect(restoreGroup) {
-        val group = restoreGroup ?: return@LaunchedEffect
-        withFrameNanos { }
-        keyFocus[group]?.requestFocus()
-        restoreGroup = null
     }
     val signature = "${state.searchSession}|$submitted|${state.source}|$category|$results"
     var previous by rememberSaveable { mutableStateOf(signature) }
@@ -249,8 +241,12 @@ internal fun StudioTvSearchContent(state: AppState, onSearch: (String, String) -
             }
         }
         if (pageActive) openedGroup?.let { group ->
-        val dismiss = { restoreGroup = group; openedGroup = null }
-            T9CharacterPicker(group, dismiss) { character ->
+            T9CharacterPicker(group, onDismiss = {
+                // Transfer focus before removing the picker. Leaving it unowned for even
+                // one frame lets the search panel redirect it to the text field.
+                keyFocus.getValue(group).requestFocus()
+                openedGroup = null
+            }) { character ->
                 edit(insertSearchText(search.editor, character))
             }
         }
@@ -278,11 +274,16 @@ private fun T9CharacterPicker(group: String, onDismiss: () -> Unit, onCharacter:
     val bottom = letters.getOrNull(3)?.toString()
     val center = remember { FocusRequester() }
     val cell = 62.dp
-    BackHandler(onBack = onDismiss)
+    var closing by remember(group) { mutableStateOf(false) }
+    val dismiss = {
+        closing = true
+        onDismiss()
+    }
+    BackHandler(onBack = dismiss)
     Box(Modifier.fillMaxSize().zIndex(100f), contentAlignment = Alignment.Center) {
-        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .57f)).dismissOnBackdrop(onDismiss))
+        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .57f)).dismissOnBackdrop(dismiss))
         var centerFocused by remember { mutableStateOf(false) }
-        Column(Modifier.focusProperties { onExit = { cancelFocusChange() } }.focusGroup().pointerInput(Unit) {
+        Column(Modifier.focusProperties { onExit = { if (!closing) cancelFocusChange() } }.focusGroup().pointerInput(Unit) {
             awaitPointerEventScope { while (true) awaitPointerEvent() }
         }.clip(RoundedCornerShape(24.dp)).background(StudioColors.Surface)
             .border(1.dp, StudioColors.Hairline, RoundedCornerShape(24.dp)).padding(16.dp).testTag("t9-characters"),
@@ -293,7 +294,7 @@ private fun T9CharacterPicker(group: String, onDismiss: () -> Unit, onCharacter:
                     .focusProperties { canFocus = requester == center || centerFocused }
                     .onFocusChanged { if (requester == center && it.isFocused) centerFocused = true },
                     requester = requester, fontSize = if (character.isBlank()) 16.sp else 22.sp,
-                    padding = PaddingValues(0.dp)) { onCharacter(character); onDismiss() }
+                    padding = PaddingValues(0.dp)) { onCharacter(character); dismiss() }
             }
             key(group)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

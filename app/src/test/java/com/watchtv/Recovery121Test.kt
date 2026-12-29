@@ -136,6 +136,34 @@ class Recovery121Test {
             assertEquals(Screen.HOME,m.state.value.screen)
         } finally {gate.countDown();compose.runOnIdle { owner.clear() }}
     }
+    @Config(qualifiers = "w960dp-h540dp-land-mdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun libraryDetailBackRestoresFocusedCardAndTabChangeStartsAtTop() {
+        val titles = (0..79).map { Movie("m$it", "影片$it") }
+        val m = model(AppState(screen = Screen.LIBRARY, category = "1", categories = listOf(Category("1", "电影")),
+            page = MoviePage(titles), autoLoad = false, pageEntries = mapOf("LIBRARY" to 1)), 503)
+        lateinit var input: androidx.compose.ui.input.InputModeManager
+        compose.setContent {
+            input = androidx.compose.ui.platform.LocalInputModeManager.current
+            WatchTheme { WatchApp(m.state.collectAsState().value, m, true) }
+        }
+        compose.runOnIdle { input.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard) }
+        compose.onNodeWithTag("library-grid").performScrollToIndex(41)
+        val selected = compose.onNodeWithText("影片42")
+        selected.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus) { it() }
+        selected.assertIsFocused().performClick()
+        compose.runOnIdle {
+            assertEquals(Screen.DETAIL, m.state.value.screen)
+            m.back()
+        }
+        selected.assertIsDisplayed().assertIsFocused()
+        compose.runOnIdle { m.navigate(Screen.MINE) }
+        compose.onNodeWithTag("library-grid").assertDoesNotExist()
+        compose.runOnIdle { m.navigate(Screen.LIBRARY) }
+        compose.onNodeWithText("影片0").assertIsDisplayed()
+        selected.assertDoesNotExist()
+    }
+
     @Test fun retainedLibraryReissuesCancelledPageOnce() {
         val s=AppState(screen=Screen.LIBRARY,category="1", categories=listOf(Category("1","电影")),
             page=MoviePage(listOf(movie),1,3),pageEntries=mapOf("LIBRARY" to 1))
@@ -168,7 +196,7 @@ class Recovery121Test {
             compose.waitForIdle()
             compose.runOnIdle {
                 assertEquals(s.page,m.state.value.page)
-                assertEquals(1,m.state.value.pageEntries["LIBRARY"])
+                assertEquals(2,m.state.value.pageEntries["LIBRARY"])
                 assertTrue(m.state.value.busy)
                 assertNull(m.state.value.pageError)
                 assertEquals(2,more.get())

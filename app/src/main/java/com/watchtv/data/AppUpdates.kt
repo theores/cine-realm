@@ -59,7 +59,7 @@ internal fun siteRelease(json: JSONObject, origin: String, installed: Int): Rele
     return Release(version, code, json.optString("notes").take(16000), "$origin/api/cine-realm.apk", size, digest)
 }
 
-internal enum class Step { Checking, Current, Failed, Available, Downloading, Paused, Ready, Permission }
+internal enum class Step { Checking, Current, Syncing, Failed, Available, Downloading, Paused, Ready, Permission }
 
 internal enum class InstallRoute { SETTINGS, CONFIRM, INSTALL }
 
@@ -78,12 +78,18 @@ internal fun requestInstallPermission(context: Context, automatic: Boolean): Ins
 internal data class UpdateState(val step: Step, val release: Release? = null, val progress: Int = 0,
     val message: String = "", val hidden: Boolean = false, val justDownloaded: Boolean = false)
 
+// Use the same verified certificate chain as the media API on old TVs. Official
+// downloads may follow HTTPS redirects, metadata and bound APKs must stay local.
+internal fun newUpdateClient(): OkHttpClient = SourceTls.client.newBuilder()
+    .followRedirects(true).followSslRedirects(false).callTimeout(120, TimeUnit.SECONDS).build()
+
 internal class AppUpdates @JvmOverloads constructor(app: Application,
-    private val client: OkHttpClient = OkHttpClient.Builder().followSslRedirects(false)
-        .callTimeout(120, TimeUnit.SECONDS).build()) : AndroidViewModel(app) {
+    client: OkHttpClient? = null) : AndroidViewModel(app) {
+    private val updateClient by lazy { client ?: newUpdateClient() }
     private val prefs = app.getSharedPreferences("updates", 0)
-    private val channel = app.getSharedPreferences("installation", 0).getString("origin", null)
-    private val localClient by lazy { client.newBuilder().followRedirects(false).build() }
+    private val installation = app.getSharedPreferences("installation", 0)
+    private val channel get() = installation.getString("origin", null)
+    private val localClient by lazy { updateClient.newBuilder().followRedirects(false).build() }
     val autoInstall = MutableStateFlow(prefs.getBoolean("autoInstall", false))
     fun changeAutoInstall(enabled: Boolean) {
         prefs.edit().putBoolean("autoInstall", enabled).apply()
@@ -157,6 +163,40 @@ internal class AppUpdates @JvmOverloads constructor(app: Application,
         }
     }
 
+    private class SyncPending(val hint: String, val announced: Int = 0) : Exception(hint)
+
+    private fun channelRelease(origin: String): Release? {
+        val json = metadata("$origin/api/cine-realm/status").getJSONObject("data")
+        val available = json.optString("version").removePrefix("v").takeIf { it.isNotBlank() }?.let(::releaseCode) ?: 0
+        val latest = json.optString("latest").removePrefix("v")
+        if (latest.isNotBlank()) {
+            val announced = releaseCode(latest)
+            if (announced > maxOf(available, BuildConfig.VERSION_CODE)) {
+                throw SyncPending("站点正在同步 v$latest，请稍后重试。", announced)
+            }
+        }
+        if (available > BuildConfig.VERSION_CODE) return siteRelease(json, origin, BuildConfig.VERSION_CODE)
+        if (json.optBoolean("checking")) throw SyncPending("站点正在检查新版本，请稍后重试。")
+        if (json.optString("issue").isNotBlank() || available == 0) throw SyncPending("站点暂时无法同步新版本，请稍后重试。")
+        return null
+    }
+
+    private suspend fun latestRelease(): Release? = withContext(Dispatchers.IO) {
+        val origin = channel
+        val siteError = if (origin == null) null else try {
+            return@withContext channelRelease(origin)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { e }
+        ensureActive()
+        val repo = BuildConfig.REPO
+        val official = try {
+            parseRelease(metadata("https://api.github.com/repos/$repo/releases/latest"), repo, BuildConfig.VERSION_CODE)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { throw siteError ?: e }
+        if (siteError is SyncPending && siteError.announced > (official?.code ?: BuildConfig.VERSION_CODE)) throw siteError
+        official
+    }
+
     fun checkForUpdates(manual: Boolean) {
         val current = state.value
         if (current != null && current.step in setOf(Step.Checking, Step.Downloading, Step.Permission)) {
@@ -169,22 +209,9 @@ internal class AppUpdates @JvmOverloads constructor(app: Application,
         job?.cancel()
         call?.cancel()
         if (manual) state.value = UpdateState(Step.Checking)
-        val repo = BuildConfig.REPO
         job = viewModelScope.launch {
             try {
-                val fresh = withContext(Dispatchers.IO) {
-                    if (channel != null) try {
-                        val json = metadata("$channel/api/cine-realm/status").getJSONObject("data")
-                        val release = siteRelease(json, channel, BuildConfig.VERSION_CODE)
-                        val latest = json.optString("latest").removePrefix("v")
-                        val stale = latest.isNotBlank() && releaseCode(latest) > releaseCode(json.getString("version").removePrefix("v"))
-                        if (!stale && (release != null || (json.optString("issue").isBlank() && !json.optBoolean("checking"))))
-                            return@withContext release
-                    } catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { ensureActive() }
-                    ensureActive()
-                    parseRelease(metadata("https://api.github.com/repos/$repo/releases/latest"), repo, BuildConfig.VERSION_CODE)
-                }
+                val fresh = latestRelease()
                 val result = fresh?.takeIf { it.code >= (fallback?.release?.code ?: 0) }
                 if (result != null) {
                     val cached = withContext(Dispatchers.IO) {
@@ -213,6 +240,9 @@ internal class AppUpdates @JvmOverloads constructor(app: Application,
             catch (e: Exception) {
                 ensureActive()
                 val reason = when (e) {
+                    is SyncPending -> e.hint
+                    is javax.net.ssl.SSLException -> "无法验证更新服务的安全连接，请检查设备日期和时间。"
+                    is java.net.UnknownHostException -> "无法解析更新服务地址，请检查网络或 DNS 设置。"
                     is java.io.InterruptedIOException -> "连接超时，请稍后重试。"
                     is java.io.IOException -> "无法连接更新服务，请检查网络后重试。"
                     is IllegalStateException -> "更新服务暂时不可用（${e.message}）"
@@ -222,7 +252,7 @@ internal class AppUpdates @JvmOverloads constructor(app: Application,
                     val paused = current?.takeIf { it.step == Step.Paused }
                     state.value = paused?.copy(hidden = false, message = reason)
                         ?: (fallback ?: offlinePackage())?.copy(hidden = false, message = "$reason 可安装之前下载的版本。")
-                        ?: UpdateState(Step.Failed, message = reason)
+                        ?: UpdateState(if (e is SyncPending) Step.Syncing else Step.Failed, message = reason)
                 }
             }
         }
@@ -272,10 +302,10 @@ internal class AppUpdates @JvmOverloads constructor(app: Application,
     private suspend fun startTransfer(release: Release) {
         prefs.edit().putString("transfer", release.hash).putBoolean("paused", false).apply()
         state.value = UpdateState(Step.Downloading, release, hidden = true)
-        val source = if (release.url == "$channel/api/cine-realm.apk") localClient else client
         try {
             files.withLock {
                 withContext(Dispatchers.IO) {
+                    val source = if (release.url == "$channel/api/cine-realm.apk") localClient else updateClient
                     directory.mkdirs()
                     val file = archiveFile(release)
                     val part = partial(release)

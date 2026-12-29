@@ -302,16 +302,14 @@ class DesignSnapshotTest {
     @Test fun televisionLibrary() = capture("tv-library", true) {
         TvShell(state.copy(screen = Screen.LIBRARY), {}, {}, remoteControls = false) { StudioLibraryContent(state, {}, { _, _ -> }, {}, {}, {}) }
     }
-    @Test fun televisionLiveProgrammeGuide() = capture("tv-live-guide", true, playerPanel = "查看CCTV-2节目单") {
+    @Test fun televisionLiveProgrammeGuide() = capture("tv-live-guide", true) {
         val now = EpgXml.time("20261128123000 +0800")!!
         val schedule = ChannelSchedule(listOf("CCTV-2"), "", listOf(
             EpgProgramme(now - 3_600_000, now - 1_800_000, "财经观察"),
             EpgProgramme(now - 1_800_000, now + 1_800_000, "经济半小时"),
             EpgProgramme(now + 1_800_000, now + 3_600_000, "财经报道")))
         CompositionLocalProvider(LocalLiveGuide provides LiveGuideUiState(nowMs = now)) {
-            TvShell(state.copy(screen = Screen.LIVE), {}, {}, remoteControls = false) {
-                StudioLiveContent(listOf(ChannelPresentation("CCTV-2", "央视频道", schedule = schedule))) {}
-            }
+            LiveGuideDialog("CCTV-2", emptyList(), schedule, "") {}
         }
     }
     @Test fun playerCastControls() = capture("player-cast-controls", false, width = 792, height = 393) {

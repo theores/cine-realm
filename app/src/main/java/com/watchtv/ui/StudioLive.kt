@@ -53,7 +53,6 @@ internal fun StudioLiveContent(catalog: LiveCatalog,
     onSelect: (ChannelPresentation) -> Unit) {
     val wide = LocalWideMode.current
     val tv = LocalTvMode.current
-    var guideChannel by remember { mutableStateOf<ChannelPresentation?>(null) }
     val unit = if (wide) LocalStudioScale.current else 1f
     val channels = catalog.channels
     val grouped = catalog.grouped
@@ -169,7 +168,7 @@ internal fun StudioLiveContent(catalog: LiveCatalog,
                                         .onFocusChanged { if (it.hasFocus) selectedGroup.value = group },
                                     onMoveLeft = if (wide && column == 0) ({
                                         runCatching { groupFocus[group]?.requestFocus() == true }.getOrDefault(false)
-                                    }) else null, onGuide = { guideChannel = channel }, onPlay = { onSelect(channel) })
+                                    }) else null, onPlay = { onSelect(channel) })
                             }
                             repeat(columns - members.size) { Spacer(Modifier.weight(1f)) }
                         }
@@ -184,10 +183,6 @@ internal fun StudioLiveContent(catalog: LiveCatalog,
         }
         Spacer(Modifier.height(12.dp))
         Box(Modifier.weight(1f)) { catalog() }
-    }
-    guideChannel?.takeIf { active }?.let { selectedGuide ->
-        val channel = (channels.firstOrNull { it.id == selectedGuide.id } ?: selectedGuide).withGuide(LocalLiveGuide.current)
-        LiveGuideDialog(channel.name, channel.logos, channel.schedule, channel.epgHint, channel.id) { guideChannel = null }
     }
 }
 

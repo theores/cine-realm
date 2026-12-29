@@ -34,42 +34,42 @@ internal fun LiveIdlePicture(modifier: Modifier = Modifier) {
 
 @Composable
 internal fun LiveChannelCard(entry: ChannelPresentation, selected: Boolean, modifier: Modifier = Modifier,
-    onMoveLeft: (() -> Boolean)? = null, onGuide: () -> Unit, onPlay: () -> Unit) {
+    onMoveLeft: (() -> Boolean)? = null, onGuide: (() -> Unit)? = null, onPlay: () -> Unit) {
     val wide = LocalWideMode.current
     val unit = LocalStudioScale.current
     val guide = LocalLiveGuide.current
     val channel = remember(entry, guide.schedules[entry.id], guide.loading, guide.failed) { entry.withGuide(guide) }
     var focused by remember { mutableStateOf(false) }
-    val cardFocus = remember { FocusRequester() }
-    val guideFocus = remember { FocusRequester() }
+    val cardFocus = if (onGuide != null) remember { FocusRequester() } else null
+    val guideFocus = if (onGuide != null) remember { FocusRequester() } else null
     val tv = LocalTvMode.current
     val now = guide.nowMs.takeIf { it > 0 } ?: System.currentTimeMillis()
     Column(modifier.fillMaxWidth().heightIn(min = if (wide) (180 * unit).dp.coerceAtLeast(88.dp) else 88.dp)
-        .focusRequester(cardFocus).onFocusChanged { focused = it.isFocused }
+        .then(if (cardFocus != null) Modifier.focusRequester(cardFocus) else Modifier).onFocusChanged { focused = it.isFocused }
         .onPreviewKeyEvent {
             if (!focused || it.type != KeyEventType.KeyDown) false
             else when (it.key) {
                 Key.DirectionLeft -> onMoveLeft?.invoke() == true
-                Key.DirectionRight -> tv && wide && guideFocus.requestFocus()
+                Key.DirectionRight -> tv && wide && guideFocus?.requestFocus() == true
                 else -> false
             }
         }.focusLift(focused, 1.025f).clip(ControlShape)
         .background(if (focused) Color(0xff36445d) else if (selected) Color(0xff1d3554) else Panel)
         .border(if (focused) 2.dp else .6.dp,
             if (focused) StudioColors.Focus else if (selected) Mint else StudioColors.Hairline, ControlShape)
-        .clickable(onClick = onPlay).padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.Center) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ChannelLogo(channel.logos, channel.name, Modifier.size(28.dp))
+        .clickable(onClick = onPlay).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.Center) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ChannelLogo(channel.logos, channel.name, Modifier.size(if (wide) 30.dp else 28.dp))
             Text(channel.name, Modifier.weight(1f), fontSize = if (wide) (30 * unit).sp else 14.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            GuideButton(channel.name, Modifier.focusRequester(guideFocus).onPreviewKeyEvent {
+            if (channel.quality.isNotBlank()) StudioBadge(channel.quality, fontSize = 9)
+            if (onGuide != null && cardFocus != null && guideFocus != null) GuideButton(channel.name, Modifier.focusRequester(guideFocus).onPreviewKeyEvent {
                 if (wide && it.type == KeyEventType.KeyDown && it.key == Key.DirectionLeft) cardFocus.requestFocus() else false
             }, onGuide)
         }
         Row(Modifier.padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             ChannelProgrammeText(currentProgramme(channel.schedule, now, channel.programme.ifBlank { channel.epgHint }),
                 nextProgramme(channel.schedule, now), Modifier.weight(1f))
-            if (channel.quality.isNotBlank()) StudioBadge(channel.quality, fontSize = 8)
             if (tv && selected) StudioBadge("正在播放", fontSize = 9)
         }
         channel.schedule?.current(now)?.let { show ->

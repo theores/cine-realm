@@ -3,6 +3,7 @@ package com.watchtv.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
@@ -134,23 +135,30 @@ class TabMotionTest {
     private fun checkTabExit(from: Screen, tag: String) {
         val model = com.watchtv.AppViewModel(org.robolectric.RuntimeEnvironment.getApplication(), startOnCreate = false)
         val movies = (1..60).map { com.watchtv.data.Movie("$it", "影片$it") }
-        val page = androidx.compose.runtime.mutableStateOf(com.watchtv.AppState(screen = from,
+        @Suppress("UNCHECKED_CAST")
+        val page = model.javaClass.getDeclaredField("mutable").apply { isAccessible = true }
+            .get(model) as kotlinx.coroutines.flow.MutableStateFlow<com.watchtv.AppState>
+        page.value = com.watchtv.AppState(screen = from, category = "film", autoLoad = false,
+            pageEntries = mapOf(from.name to 1),
             home = com.watchtv.data.Home(banners = movies.take(1), shelves = movies.chunked(6).mapIndexed { i, group ->
                 com.watchtv.data.Shelf("分组$i", group)
-            }), page = com.watchtv.data.MoviePage(movies = movies)))
-        compose.setContent { WatchTheme { WatchApp(page.value, model, false) } }
+            }), page = com.watchtv.data.MoviePage(movies = movies))
+        compose.setContent { WatchTheme { WatchApp(page.collectAsState().value, model, false) } }
         val feed = compose.onNodeWithTag(tag)
         feed.performScrollToIndex(6)
         fun offset() = feed.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange].value()
         val before = offset()
         org.junit.Assert.assertTrue(before > 0f)
         compose.mainClock.autoAdvance = false
-        page.value = page.value.copy(screen = Screen.MINE)
+        compose.runOnIdle { model.navigate(Screen.MINE) }
         repeat(7) {
             compose.mainClock.advanceTimeByFrame()
             org.junit.Assert.assertEquals("exit frame $it", before, offset(), .01f)
         }
         compose.mainClock.autoAdvance = true
         feed.assertDoesNotExist()
+        compose.runOnIdle { model.navigate(from) }
+        feed.assertIsDisplayed()
+        org.junit.Assert.assertEquals("new tab entry", 0f, offset(), .01f)
     }
 }
