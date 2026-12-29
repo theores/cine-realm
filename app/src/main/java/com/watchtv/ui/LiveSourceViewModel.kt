@@ -31,6 +31,8 @@ class LiveSourceViewModel(application: Application) : AndroidViewModel(applicati
     private var guideJob: Job? = null
     private var guideChannels = emptyList<LiveChannel>()
     private var lastGuideRefresh = 0L
+    private var nowJob: Job? = null
+    private val nextLookup = mutableMapOf<String, Long>()
     private var guideDay = 0
     private val mutable = MutableStateFlow(LiveState())
     val state = mutable.asStateFlow()
@@ -58,6 +60,8 @@ class LiveSourceViewModel(application: Application) : AndroidViewModel(applicati
         if (site === next) return
         job?.cancel()
         guideJob?.cancel()
+        nowJob?.cancel()
+        nextLookup.clear()
         guideChannels = emptyList()
         retrySources = emptySet()
         lastGuideRefresh = 0L
@@ -138,11 +142,51 @@ class LiveSourceViewModel(application: Application) : AndroidViewModel(applicati
         return result.takeIf { site === owner }
     }
 
+    // A /now response often covers only two programmes. Its lifetime is independent of XML caching.
+    private suspend fun fetchNow(owner: ViewerApi, channels: List<LiveChannel>) {
+        for (chunk in channels.filter { it.siteKey.isNotBlank() }.chunked(80)) {
+            val live = try { owner.nowPlaying(chunk) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { emptyMap() }
+            if (owner !== site) return
+            val now = System.currentTimeMillis()
+            for (channel in chunk) {
+                val end = live[channel.id]?.programmes?.maxOfOrNull { it.endMs }
+                nextLookup[channel.id] = if (end == null || end <= now) now + 300_000
+                    else maxOf(now + 60_000, end - 60_000)
+            }
+            if (live.isNotEmpty()) mutable.update { old -> old.copy(schedules = old.schedules + live.mapValues { (id, fresh) ->
+                mergeChannelSchedule(old.schedules[id], fresh, now)
+            }, guideNowMs = now) }
+        }
+    }
+
+    private fun replenishNow(channels: List<LiveChannel>) {
+        val owner = site ?: return
+        if (nowJob?.isActive == true) return
+        val now = System.currentTimeMillis()
+        val schedules = state.value.schedules
+        val due = channels.filter { channel ->
+            if (channel.siteKey.isBlank() || now < (nextLookup[channel.id] ?: 0L)) return@filter false
+            val schedule = schedules[channel.id]
+            val current = schedule?.current(now)
+            current == null || (current.endMs <= now + 60_000 && schedule.current(current.endMs) == null)
+        }
+        if (due.isNotEmpty()) nowJob = viewModelScope.launch { fetchNow(owner, due) }
+    }
+
     fun refreshGuides(force: Boolean = true) {
         val channels = state.value.channels
         val today = java.util.Calendar.getInstance().let { it.get(java.util.Calendar.YEAR) * 366 + it.get(java.util.Calendar.DAY_OF_YEAR) }
-        if (!force && today == guideDay && channels == guideChannels && (guideJob?.isActive == true ||
-            System.currentTimeMillis() - lastGuideRefresh < state.value.guideRefreshIntervalMs())) return
+        if (!force && today == guideDay && channels == guideChannels) {
+            if (guideJob?.isActive == true) return
+            if (System.currentTimeMillis() - lastGuideRefresh < state.value.guideRefreshIntervalMs()) {
+                replenishNow(channels)
+                return
+            }
+        }
+        nowJob?.cancel()
+        nextLookup.clear()
         guideJob?.cancel()
         guideChannels = channels
         guideDay = today
@@ -156,18 +200,7 @@ class LiveSourceViewModel(application: Application) : AndroidViewModel(applicati
         val owner = site
         guideJob = viewModelScope.launch {
             try {
-                if (owner != null) launch {
-                    for (chunk in channels.chunked(80)) {
-                        val live = try { owner.nowPlaying(chunk) }
-                        catch (e: CancellationException) { throw e }
-                        catch (_: Exception) { continue }
-                        if (owner !== site || live.isEmpty()) continue
-                        val now = System.currentTimeMillis()
-                        mutable.update { old -> old.copy(schedules = old.schedules + live.mapValues { (id, fresh) ->
-                            mergeChannelSchedule(old.schedules[id], fresh, now)
-                        }, guideNowMs = now) }
-                    }
-                }
+                if (owner != null) launch { fetchNow(owner, channels) }
                 val guides = linkedMapOf<String, Result<EpgGuide>>()
                 channelFlow {
                     val limit = Semaphore(3)

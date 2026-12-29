@@ -59,6 +59,9 @@ data class AppState(
     val history: List<WatchRecord> = emptyList(),
     val removingFavorites: Set<String> = emptySet(),
     val removingHistory: Set<String> = emptySet(),
+    val failedHistoryCount: Int = 0,
+    val failedHistoryClear: Boolean = false,
+    val historyPending: Boolean = false,
     val autoNext: Boolean = true,
     val detailAutoPlay: Boolean = true,
     val autoPreferLine: Boolean = true,
@@ -176,6 +179,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
     private val siteFeed = MutableStateFlow<ViewerApi?>(null)
     internal val siteChannels = siteFeed.asStateFlow()
     private val cloudLock = kotlinx.coroutines.sync.Mutex()
+    private val progressLock = kotlinx.coroutines.sync.Mutex()
     private var pendingProgress: Job? = null
     private var flushProgress: (() -> Unit)? = null
     private var blockedMovie: String? = null
@@ -228,7 +232,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         featuredJob?.cancel(); liveSubscriptionJob?.cancel()
         homeGeneration++
         try {
-            prepareStartup(connected, checkConnection = false, openWhileLoading = !cancelJob || profile != null, account = if (profile == null) null else site) {
+            prepareStartup(connected, checkConnection = false, openWhileLoading = true, account = if (profile == null) null else site) {
                 if (profile == null) credentials.clear()
                 store.saveAccount(config)
                 activate(connected, site.takeIf { profile != null })
@@ -252,6 +256,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         pendingProgress?.cancel()
         flushProgress = null
         blockedMovie = null
+        failedDeletes.clear()
         lastSent = 0; lastMedia = null
         refreshingLibrary = null
         cloud = account
@@ -303,6 +308,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
     }
 
     private fun cloudAction(site: ViewerApi, removingFavorite: String? = null, removingRecord: String? = null,
+                            lock: kotlinx.coroutines.sync.Mutex = cloudLock,
                             action: suspend () -> Unit) {
         // Keep optimistic removals hidden while queued behind other account operations.
         viewModelScope.launch {
@@ -310,7 +316,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
             removingFavorite?.let { id -> mutable.update { it.copy(removingFavorites = it.removingFavorites + id) } }
             removingRecord?.let { id -> mutable.update { it.copy(removingHistory = it.removingHistory + id) } }
             try {
-                cloudLock.withLock {
+                lock.withLock {
                     if (site !== cloud) return@launch
                     action()
                 }
@@ -364,7 +370,8 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         }
         cloudAction(site) {
             try {
-                val library = site.library()
+                val before = state.value.history
+                val library = site.library(updateRevisions = false)
                 val current = state.value
                 val updated = withContext(Dispatchers.Default) {
                     val known = buildMap<String, Movie> {
@@ -383,7 +390,12 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                         history = library.history.map { it.copy(movie = it.movie.withCardDetails(known[it.movie.id])) })
                 }
                 if (cloud === site) mutable.update {
-                    it.copy(history = updated.history, favorites = updated.favorites, syncMessage = null)
+                    val local = if (before === it.history) emptyList() else {
+                        val original = before.associateBy { record -> record.movie.id }
+                        it.history.filter { record -> original[record.movie.id] != record }
+                    }
+                    val history = if (local.isEmpty()) updated.history else (local + updated.history).distinctBy { r -> r.movie.id }
+                    it.copy(history = history, favorites = updated.favorites, syncMessage = null)
                 }
                 if (cloud === site && updated.favorites != current.favorites)
                     withContext(Dispatchers.IO) { siteCache.saveCards(site, updated.favorites) }
@@ -404,13 +416,34 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
             if (cloud === site) withContext(Dispatchers.IO) { siteCache.saveCards(site, cards) }
         }
 
+    private val failedDeletes = linkedSetOf<String?>()
+
+    fun retryHistoryDeletion() {
+        val site = cloud ?: return
+        // A bulk delete must be confirmed again. Never include newly added records silently.
+        failedDeletes.filterNotNull().forEach { deleteProgress(site, it) }
+    }
+
     private fun deleteProgress(site: ViewerApi, id: String?) {
-        pendingProgress?.cancel()
-        flushProgress = null
+        if (id == null || lastMedia?.first == id) {
+            pendingProgress?.cancel()
+            flushProgress = null
+        }
+        if (id == null) failedDeletes.clear() else failedDeletes.remove(id)
         cloudAction(site, removingRecord = id) {
-            site.removeHistory(id)
-            if (cloud === site) mutable.update { state ->
-                state.copy(history = state.history.filterNot { id == null || it.movie.id == id }, syncMessage = null)
+            mutable.update { it.copy(historyPending = true, failedHistoryCount = 0, failedHistoryClear = false) }
+            try {
+                progressLock.withLock { site.removeHistory(id) }
+                if (cloud === site) mutable.update { state ->
+                    state.copy(history = state.history.filterNot { id == null || it.movie.id == id })
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (e is ViewerError && e.status == 401) throw e
+                if (cloud === site) failedDeletes.add(id)
+            } finally {
+                if (cloud === site) mutable.update { it.copy(historyPending = false,
+                    failedHistoryCount = failedDeletes.size, failedHistoryClear = null in failedDeletes) }
             }
         }
     }
@@ -425,7 +458,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         pendingProgress?.cancel()
         flushProgress = {
             lastSent = android.os.SystemClock.elapsedRealtime()
-            cloudAction(site) {
+            cloudAction(site, lock = progressLock) {
                 if (blockedMovie == record.movie.id) return@cloudAction
                 val name = info.lines.find { it.id == info.lineId }?.episodes?.getOrNull(info.episode)?.name.orEmpty()
                 try {
@@ -943,8 +976,15 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         work {
             val (history, canonical) = coroutineScope {
                 val video = async { current.play(movie.id) }
-                val progress = if (account == null) resumeRecord else cloudLock.withLock {
-                    try { account.latest(movie.id).also { blockedMovie = null } }
+                val progress = if (account == null) resumeRecord else {
+                    try {
+                        // A null record is a successful lookup for a previously unwatched movie.
+                        val lookup = withTimeoutOrNull(800L) {
+                            progressLock.withLock { Result.success(account.latest(movie.id)) }
+                        } ?: throw java.io.IOException("读取进度超时")
+                        blockedMovie = null
+                        lookup.getOrThrow()
+                    }
                     catch (e: CancellationException) { throw e }
                     catch (e: Exception) {
                         if (e is ViewerError && e.status == 401) throw e
@@ -959,7 +999,10 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                 (canonical.lineId != history.lineId || canonical.episode != history.episode)) {
                 try { current.play(movie.id, history.lineId, history.episode).let { it.copy(lines = stablePlayLines(canonical.lines, it.lines)) } }
                 catch (e: CancellationException) { throw e }
-                catch (_: Exception) { canonical }
+                catch (e: Exception) {
+                    if (e is ApiException && e.status == 401) throw e
+                    canonical
+                }
             } else canonical
             val info = selected.copy(movie = selected.movie.withCardDetails(movie))
             val matching = history?.takeIf { it.lineId == info.lineId && it.episode == info.episode }
@@ -1026,6 +1069,10 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
     }
     fun onLivePlaybackReady(info: PlayInfo, attemptId: Int) {
         mutable.update { if (it.livePlayback == info && it.liveAttemptId == attemptId) it.copy(liveSwitchMessage = "") else it }
+    }
+    fun onLiveStable(info: PlayInfo, attemptId: Int) {
+        val s = state.value
+        if (s.livePlayback == info && s.liveAttemptId == attemptId) liveFailover.reset()
     }
     fun onLivePlaybackFailure(info: PlayInfo, attemptId: Int, reason: String): Boolean {
         val current = state.value
@@ -1094,7 +1141,10 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                         candidate = current.play(info.movie.id, source.id, index).takeIf { it.url.isNotBlank() }
                         if (candidate != null) break
                     } catch (cancelled: CancellationException) { throw cancelled }
-                    catch (_: Exception) { continue }
+                    catch (e: Exception) {
+                        if (e is ApiException && e.status == 401) throw e
+                        continue
+                    }
                 }
                 candidate ?: throw java.io.IOException("所有线路均无法播放，可手动切换线路或重试")
             }

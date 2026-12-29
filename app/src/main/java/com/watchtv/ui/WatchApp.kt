@@ -168,6 +168,13 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
             val liveSession = rememberPlaybackSession(liveInput,
                 0, false, { _, _ -> }, { _, _, _ -> }, restartToken = state.liveAttemptId,
                 onLiveFailure = model::onLivePlaybackFailure, suspendForCast = castState.active, onLiveReady = model::onLivePlaybackReady)
+            LaunchedEffect(liveSession, liveSession?.rendering, state.liveAttemptId) {
+                if (liveSession?.rendering == true) {
+                    kotlinx.coroutines.delay(30_000)
+                    if (liveSession.rendering && liveSession.error == null && liveSession.liveFailure == null)
+                        model.onLiveStable(liveSession.info, state.liveAttemptId)
+                }
+            }
             val fullscreen = state.screen in listOf(Screen.PLAYER, Screen.LIVE_PLAYER)
             if (activity != null && fullscreen && !remoteVisible) {
                 val orientation = if (state.screen == Screen.LIVE_PLAYER) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -202,7 +209,8 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
                 castHint = castState.error?.takeIf { !castPicker && !castState.active }
             }
             val snapshots = remember { mutableMapOf<String, AppState>() }
-            CompositionLocalProvider(LocalCastControls provides castControls) {
+            // The host insets and the retained home page must always use the same renderer.
+            CompositionLocalProvider(LocalCastControls provides castControls, LocalCompactHome provides useCompactTvRenderer()) {
             val renderPage: @Composable (PageTarget) -> Unit = render@{ page ->
                 DisposableEffect(page.key) { onDispose { snapshots.remove(page.key) } }
                 val active = page.key == route
@@ -388,7 +396,7 @@ private fun PageScaffold(state: AppState, model: AppViewModel, first: FocusReque
             val retained = remember(state.server, state.settingsRevision) { linkedMapOf<String, AppState>() }
             val measured = remember(state.server, state.settingsRevision) { mutableSetOf<String>() }
             var preparedLibrary by remember(state.server, state.settingsRevision) { mutableStateOf<AppState?>(null) }
-            val prewarmLibrary = !useCompactTvRenderer()
+            val prewarmLibrary = !LocalCompactHome.current
             LaunchedEffect(prewarmLibrary, route, state.category, state.page.movies, state.busy) {
                 if (prewarmLibrary && route == "HOME" && "LIBRARY" !in retained && !state.busy && state.category.isNotBlank() && state.page.movies.isNotEmpty()) {
                     withFrameNanos { }
@@ -507,7 +515,7 @@ private fun AppContent(state: AppState, model: AppViewModel, first: FocusRequest
                     val current = model.state.value
                     if (current.server == state.server && current.viewer?.id == state.viewer?.id) model.removeHistory(id)
                 },
-                    onBack = model::back, backFocus = first)
+                    onBack = model::back, backFocus = first, onRetryDeletion = model::retryHistoryDeletion)
                 Screen.LIVE -> LiveScreen(model::playLive, { model.navigate(Screen.LIVE_SOURCES) }, model::previewLive,
                     if (liveSession != null) ({
                         val visible by rememberUpdatedState(onLivePreview)

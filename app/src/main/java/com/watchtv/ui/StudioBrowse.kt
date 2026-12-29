@@ -190,9 +190,9 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
     val available = state.page.filters.ifEmpty { savedFilters }
     val grid = rememberLazyGridState()
     PageReselectEffect { animated -> if (animated) grid.animateScrollToItem(0) else grid.scrollToItem(0) }
-    var requested by remember { mutableStateOf<String?>(null) }
-    val latestMore by rememberUpdatedState(onMore)
     val pageActive = LocalPageActive.current
+    var requested by remember(pageActive) { mutableStateOf<String?>(null) }
+    val latestMore by rememberUpdatedState(onMore)
     val query = "${state.server}|${state.category}|${state.filters}"
     val entryFocus = LocalTvCardReturnFocus.current
     var lastFocusedMovie by remember(query) { mutableStateOf<String?>(null) }
@@ -459,7 +459,8 @@ private fun LicenseEntry(title: String, asset: String) {
 
 @Composable
 fun StudioHistoryContent(state: AppState, onMovie: (Movie) -> Unit, onClearHistory: () -> Unit,
-    onRemoveHistory: (String) -> Unit = {}, onBack: (() -> Unit)? = null, backFocus: FocusRequester? = null) {
+    onRemoveHistory: (String) -> Unit = {}, onBack: (() -> Unit)? = null, backFocus: FocusRequester? = null,
+    onRetryDeletion: () -> Unit = {}) {
     val edits = rememberCardEdits(state)
     val history = remember(state.history, edits.pending.toMap(), state.removingHistory) {
         if (edits.pending.isEmpty() && state.removingHistory.isEmpty()) state.history
@@ -488,6 +489,15 @@ fun StudioHistoryContent(state: AppState, onMovie: (Movie) -> Unit, onClearHisto
                     Spacer(Modifier.width(10.dp))
                     FocusButton("清空", compact = true, onClick = clear)
                 }
+            }
+        }
+        if (state.failedHistoryCount > 0) {
+            val failure = if (state.failedHistoryClear) "清空失败，观看历史已保留" else "${state.failedHistoryCount} 条观看记录删除失败"
+            Row(Modifier.fillMaxWidth().padding(horizontal = focusGutter, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(failure, Modifier.weight(1f), color = StudioColors.Orange, fontSize = 14.sp)
+                FocusButton("重试", compact = true, enabled = !state.historyPending,
+                    onClick = if (state.failedHistoryClear) clear else onRetryDeletion)
             }
         }
         if (history.isEmpty()) {
@@ -640,11 +650,11 @@ internal fun AutoPageOnEnd(state: AppState, signature: String, grid: LazyGridSta
 @Composable
 private fun AutoPageOnEnd(state: AppState, signature: String, onMore: () -> Unit,
     rearmAfterLeavingEdge: Boolean = false, visibleItems: () -> Pair<Int, Int>) {
-    var requested by remember(signature) { mutableIntStateOf(-1) }
-    var armed by remember(signature) { mutableStateOf(true) }
+    val active = LocalPageActive.current
+    var requested by remember(signature, active) { mutableIntStateOf(-1) }
+    var armed by remember(signature, active) { mutableStateOf(true) }
     val more by rememberUpdatedState(onMore)
     val viewport by rememberUpdatedState(visibleItems)
-    val active = LocalPageActive.current
     LaunchedEffect(signature, active, state.pageError, state.autoLoad, state.busy, state.error, state.page.current, state.page.pageCount, state.page.movies.size) {
         if (!active) return@LaunchedEffect
         snapshotFlow { viewport() }.collect { (last, total) ->

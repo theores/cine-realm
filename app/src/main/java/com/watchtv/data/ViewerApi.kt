@@ -81,7 +81,7 @@ internal class ViewerApi(val config: ServerConfig, saved: String = "", base: OkH
         if (method != "GET") req.method(method, upload ?: json.toString().toRequestBody("application/json".toMediaType()))
         val call = client.newCall(req.build())
         if (path.startsWith("cine-login/") || path.startsWith("live/epg")) call.timeout().timeout(8, java.util.concurrent.TimeUnit.SECONDS)
-        call.execute().use { response ->
+        fun decode(response: Response): Any? = response.use {
             val root = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
             val detail = root?.optJSONObject("data")
             if (!response.isSuccessful || root?.optInt("code", -1) != 0) {
@@ -96,6 +96,17 @@ internal class ViewerApi(val config: ServerConfig, saved: String = "", base: OkH
                     msg, detail?.optJSONArray("devices")?.devices().orEmpty())
             }
             root.opt("data")
+        }
+        if (path != "account/history" || "mid" !in query) return@withContext decode(call.execute())
+        // A cancelled resume lookup must not hold the playback queue until the socket times out.
+        kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) = continuation.resumeWith(Result.failure(e))
+                override fun onResponse(call: Call, response: Response) {
+                    continuation.resumeWith(runCatching { decode(response) })
+                }
+            })
         }
     }
 
@@ -210,9 +221,9 @@ internal class ViewerApi(val config: ServerConfig, saved: String = "", base: OkH
         return card.copy(id = row.getString("id"), name = row.optString("name").ifBlank { "影片已下架" },
             picture = config.resolveMedia(card.picture), backdrop = config.resolveMedia(row.optString("pictureSlide")))
     }
-    private fun record(row: JSONObject): WatchRecord {
+    private fun record(row: JSONObject, rememberRevision: Boolean = true): WatchRecord {
         val movie = movie(row)
-        revisions[movie.id] = row.getString("revision")
+        if (rememberRevision) revisions[movie.id] = row.getString("revision")
         return WatchRecord(movie, row.optString("sourceId"), row.optInt("episodeIndex"),
             (row.optDouble("currentTime", 0.0) * 1000).toLong(), (row.optDouble("duration", 0.0) * 1000).toLong(),
             runCatching { Instant.parse(row.getString("updatedAt")).toEpochMilli() }.getOrDefault(0L))
@@ -267,16 +278,16 @@ internal class ViewerApi(val config: ServerConfig, saved: String = "", base: OkH
         return ChannelSchedule(listOf(channel.name), "", items)
     }
 
-    suspend fun library(): CloudLibrary {
+    suspend fun library(updateRevisions: Boolean = true): CloudLibrary {
         val favorites = pages("favorites").map(::movie)
         val history = pages("history")
-        revisions.clear()
-        return CloudLibrary(history.map(::record), favorites)
+        if (updateRevisions) revisions.clear()
+        return CloudLibrary(history.map { record(it, updateRevisions) }, favorites)
     }
     suspend fun latest(id: String): WatchRecord? {
         val list = request("account/history", query = mapOf("mid" to id)) as JSONArray
         revisions.remove(id)
-        return list.optJSONObject(0)?.let(::record)
+        return list.optJSONObject(0)?.let { record(it) }
     }
     suspend fun favorite(id: String, add: Boolean) {
         request("account/favorites/" + id.toLong(), if (add) "PUT" else "DELETE")

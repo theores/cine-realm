@@ -288,11 +288,12 @@ fun MovieCard(movie: Movie, modifier: Modifier = Modifier, onFocused: (() -> Uni
         var focusSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
         val shadowPixels = with(LocalDensity.current) { (14 * unit).dp.toPx() }
         if (focused) LaunchedEffect(height, unit) {
-            withFrameNanos { }
+            if (focusSize == androidx.compose.ui.unit.IntSize.Zero) withFrameNanos { }
             val size = focusSize
             if (size.width > 0 && size.height > 0) {
-                val extraX = size.width * (PosterFocusScale - 1f) / 2f + shadowPixels
-                val extraY = size.height * (PosterFocusScale - 1f) / 2f + shadowPixels
+                val margin = if (lightFocus) 2f else shadowPixels
+                val extraX = size.width * (PosterFocusScale - 1f) / 2f + margin
+                val extraY = size.height * (PosterFocusScale - 1f) / 2f + margin
                 visibleArea.bringIntoView(androidx.compose.ui.geometry.Rect(-extraX, -extraY, size.width + extraX, size.height + extraY))
             }
         }
@@ -323,6 +324,16 @@ fun MovieCard(movie: Movie, modifier: Modifier = Modifier, onFocused: (() -> Uni
         indication = null, role = Role.Button, onClick = onClick, onLongClick = onLongClick)
     else Modifier.combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick)
     Box(modifier.height(height).pressMotion().then(if (remote) focusEffect else focusEffect.clip(shape)).then(click)) {
+        MovieCardContent(movie, compact, wide, unit)
+    }
+}
+
+// Focus changes only affect the outer graphics layer. Skip the artwork, badges
+// and text subtree when the selected card changes on the remote.
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.MovieCardContent(
+    movie: Movie, compact: Boolean, wide: Boolean, unit: Float
+) {
         StudioPoster(movie, Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(posterShade))
         if (compact) Text("已收藏", Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(5.dp))
@@ -340,7 +351,6 @@ fun MovieCard(movie: Movie, modifier: Modifier = Modifier, onFocused: (() -> Uni
                 if (movie.year.isNotBlank()) Text(movie.year, color = Muted, fontSize = if (wide) (22 * unit).sp else 11.sp)
             }
         }
-    }
 }
 
 @Composable

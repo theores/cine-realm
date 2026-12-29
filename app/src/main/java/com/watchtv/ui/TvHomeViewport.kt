@@ -3,7 +3,6 @@ package com.watchtv.ui
 import android.content.Context
 import android.graphics.*
 import android.graphics.drawable.Drawable
-import com.watchtv.hasTelevisionFeature
 import android.text.TextPaint
 import android.text.TextUtils
 import android.view.KeyEvent
@@ -41,17 +40,21 @@ internal fun useCompactTvRenderer(): Boolean {
         manager.addTouchExplorationStateChangeListener(listener)
         onDispose { manager.removeTouchExplorationStateChangeListener(listener) }
     }
-    val television = remember(context) { context.packageManager.hasTelevisionFeature() }
-    return !exploring && television && LocalLimitedRendering.current
+    // Use the same TV classification as navigation, including non-touch boxes.
+    // Don't replace a focused home view during a key repeat.
+    val limited = LocalLimitedRendering.current || LocalReduceEffects.current
+    val useLightHome = remember(LocalPosterSite.current, LocalTvMode.current) { limited }
+    return !exploring && LocalTvMode.current && useLightHome
 }
 
 internal val LocalLimitedRendering = staticCompositionLocalOf { false }
+internal val LocalCompactHome = staticCompositionLocalOf { false }
 
 @Composable
 internal fun compactHome(state: AppState, wide: Boolean) =
     wide && LocalTvMode.current && state.homeError == null &&
         (state.home.banners.isNotEmpty() || state.home.shelves.firstOrNull()?.movies?.isNotEmpty() == true) &&
-        useCompactTvRenderer()
+        LocalCompactHome.current
 
 // Row -1 is the action bar, 0 is the carousel, 1..n are shelves.
 @Composable
@@ -70,7 +73,8 @@ internal fun TvHomeViewport(banners: List<Movie>, shelves: List<Shelf>, saved: S
     val menu = LocalMenuFocus.current
     val effects = LocalInteractionEffects.current
     val inset = with(LocalDensity.current) { LocalRailSpace.current.toPx() }
-    var label by remember { mutableStateOf("") }
+    val label = remember { mutableStateOf("") }
+    val reduce = LocalReduceEffects.current
     LifecycleResumeEffect(deck, active) {
         deck.running = active
         onPauseOrDispose { deck.running = false }
@@ -97,13 +101,38 @@ internal fun TvHomeViewport(banners: List<Movie>, shelves: List<Shelf>, saved: S
                     menu(); true
                 } else deck.key(key.keyCode, key.repeatCount)
             } else false
-        }.semantics { contentDescription = label; onClick { deck.select(); true } }.focusable(),
+        }.semantics { contentDescription = label.value; onClick { deck.select(); true } }.focusable(),
         update = {
             it.detail = detail; it.category = category; it.play = play; it.favorite = favorite
-            it.describe = { text -> label = text }
+            it.describe = { text -> label.value = text }
+            it.reduce = reduce
             it.effects = effects
             it.bind(banners, shelves, saved, inset)
         })
+}
+
+// One motion per axis. A repeated key retargets the current frame instead of
+// queuing another scroll or jumping to the previous animation's endpoint.
+internal class DeckMotion {
+    private var start = 0f
+    private var target = 0f
+    private var began = 0L
+    private var duration = 0L
+    fun snap(value: Float) { target = value; duration = 0L }
+    fun move(value: Float, now: Long, ms: Long) {
+        if (ms <= 0) { snap(value); return }
+        if (target == value) return
+        start = sample(now)
+        target = value
+        began = now
+        duration = ms
+    }
+    fun sample(now: Long): Float {
+        if (!moving(now)) return target
+        val remaining = 1f - (now - began).coerceAtLeast(0L).toFloat() / duration
+        return target + (start - target) * remaining * remaining
+    }
+    fun moving(now: Long) = duration > 0 && now - began < duration
 }
 
 internal class TvDeck(context: Context, val site: String, val position: IntArray) : View(context) {
@@ -113,6 +142,20 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
     var category: (String) -> Unit = {}
     var describe: (String) -> Unit = {}
     var effects = true
+    var reduce = false
+    private val vertical = DeckMotion()
+    private val horizontal = DeckMotion()
+    private val cursor = DeckMotion()
+    private var frameTime = 0L
+    private var shelfOffsets = FloatArray(0)
+    private var travel = 0
+    private val shelfStart get() = if (row <= 0) -edgeY else 437f * min(row - 1, max(0, shelves.size - 2))
+    private fun resetMotion() {
+        vertical.snap(shelfStart)
+        val index = if (row < 0) hero else cardIndex()
+        horizontal.snap(offsetFor(index, max(0, row)))
+        cursor.snap(index.toFloat())
+    }
     private var banners = emptyList<Movie>()
     private var source = emptyList<Shelf>()
     private var shelves = emptyList<Shelf>()
@@ -160,6 +203,7 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
             if (!running || highlight || row != 0 || banners.size < 2) return
             hero = (hero + 1) % banners.size
             column = hero
+            resetMotion()
             changed()
         }
     }
@@ -179,6 +223,7 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
 
     fun bind(items: List<Movie>, groups: List<Shelf>, favorites: Set<String>, pad: Float) {
         if (items === banners && groups === source && favorites === saved && pad == inset) return
+        val changedFeed = banners !== items || source !== groups || inset != pad
         banners = items
         source = groups
         shelves = groups.filter { it.movies.isNotEmpty() }
@@ -188,6 +233,10 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         hero = hero.coerceIn(banners.indices)
         column = if (row == 0) hero else column.coerceIn(0, last())
         geometry()
+        if (changedFeed) {
+            shelfOffsets = FloatArray(shelves.size)
+            resetMotion()
+        }
         changed()
     }
 
@@ -197,7 +246,7 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         else -> shelf!!.movies.lastIndex + if (shelf!!.isCategory) 1 else 0
     }
 
-    fun top() { row = 0; hero = 0; column = 0; changed() }
+    fun top() { row = 0; hero = 0; column = 0; resetMotion(); changed() }
 
     fun select() {
         if (banners.isEmpty()) return
@@ -243,10 +292,24 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         }
         if (row == 0) hero = column
         if (row != oldRow || column != oldColumn) {
-            if (effects && repeat == 0 && row == oldRow && !more && oldColumn <= (shelf?.movies?.lastIndex ?: Int.MAX_VALUE)) {
-                from = offsetFor(oldColumn, row) - offsetFor(column, row)
-                moveStart = android.os.SystemClock.uptimeMillis()
-            } else from = 0f
+            travel = if (row == oldRow && row >= 0 && !more) column.compareTo(oldColumn) else 0
+            val now = android.os.SystemClock.uptimeMillis()
+            val ms = when {
+                !effects -> 0L
+                repeat > 0 -> if (reduce) 76L else 100L
+                reduce -> 115L
+                else -> 165L
+            }
+            if (row != oldRow) {
+                if (oldRow > 0) shelfOffsets[oldRow-1] = horizontal.sample(now)
+                vertical.move(shelfStart, now, ms)
+                val index = if (row < 0) hero else cardIndex()
+                horizontal.snap(offsetFor(index, max(0, row)))
+                cursor.snap(index.toFloat())
+            } else if (row >= 0) {
+                horizontal.move(offsetFor(cardIndex(),row), now, ms)
+                cursor.move(cardIndex().toFloat(), now, ms)
+            }
             changed()
         }
         return true
@@ -254,7 +317,7 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
 
     private fun changed() {
         if (banners.isEmpty()) return
-        showShelfBackground = row > 0
+        showShelfBackground = row > 0 || vertical.sample(android.os.SystemClock.uptimeMillis()) > -edgeY
         describe(when {
             row == -1 -> if (column == 0) "立即播放" else if (movie.id in saved) "取消收藏" else "收藏"
             row == 0 -> movie.name
@@ -278,7 +341,10 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         invalidate()
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { geometry() }
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        geometry()
+        if (banners.isNotEmpty()) resetMotion()
+    }
     private fun geometry() {
         if (width <= 0 || height <= 0) return
         unit = min(width / 1600f, height / 900f)
@@ -373,13 +439,17 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         restore()
     }
 
+    private data class Label(val value: String, val size: Float, val width: Float, val bold: Boolean)
+    private val fitted = android.util.LruCache<Label, CharSequence>(160)
     private fun Canvas.label(value: String, x: Float, y: Float, size: Float, room: Float,
                              color: Int = Color.WHITE, bold: Boolean = false) {
         if (value.isEmpty() || room <= 0) return
         text.textSize = size
         text.color = color
         text.isFakeBoldText = bold
-        val line = TextUtils.ellipsize(value, text, room, TextUtils.TruncateAt.END)
+        val key = Label(value, size, room, bold)
+        val line = fitted.get(key) ?: TextUtils.ellipsize(value, text, room, TextUtils.TruncateAt.END)
+            .also { fitted.put(key, it) }
         drawText(line, 0, line.length, x, y, text)
     }
 
@@ -390,8 +460,6 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         drawRoundRect(x-3,y-3,x+w+3,y+h+3,r+3,r+3,paint)
         paint.style = Paint.Style.FILL
     }
-    private var from = 0f
-    private var moveStart = 0L
     private fun offsetFor(index: Int, line: Int): Float {
         if (line < 0) return 0f
         val stride = if (line == 0) 304f else 263f
@@ -400,6 +468,34 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
     }
     private val muted = 0xffcbd2de.toInt()
     private val blue = 0xff72caff.toInt()
+    // Retain measurements and request keys for the working set only. No bitmaps here.
+    private class CardData(m: Movie) {
+        val badge = m.cardBadge
+        val poster = usablePosterUrl(m.picture).ifBlank { usablePosterUrl(m.backdrop) } to PosterSize.CARD
+        val wide = usablePosterUrl(m.backdrop).ifBlank { usablePosterUrl(m.picture) } to PosterSize.WIDE_CARD
+    }
+    private val cards = java.util.IdentityHashMap<Movie, CardData>()
+    private fun cardData(m: Movie): CardData {
+        cards[m]?.let { return it }
+        if (cards.size >= 128) cards.clear()
+        return CardData(m).also { cards[m] = it }
+    }
+    private class HeroText(val film: Movie, val room: Float, paint: TextPaint) {
+        val meta = listOf(film.year,film.area,film.category).filter(String::isNotBlank).joinToString("   ")
+        val credits = listOfNotNull(film.director.takeIf(String::isNotBlank)?.let {"导演："+it},
+            film.actor.takeIf(String::isNotBlank)?.let {"主演："+it}).joinToString("  ·  ")
+        val first: String
+        val second: String
+        init {
+            val intro = film.description.ifBlank { film.subTitle }.take(300).replace('\n',' ')
+            paint.textSize = 24f
+            paint.isFakeBoldText = false
+            val split = paint.breakText(intro,true,room,null)
+            first = intro.take(split)
+            second = intro.drop(split)
+        }
+    }
+    private var heroText: HeroText? = null
     private fun Canvas.hero() {
         photo(backdrop ?: art[desiredBackdrop to PosterSize.WIDE_CARD]?.image,0f,0f,edgeX,edgeY,0f)
         paint.alpha = 255
@@ -409,7 +505,9 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         val y = edgeY-900f
         val room = (edgeX-x)*.73f
         val m = movie
-        val badge = m.cardBadge
+        val badge = cardData(m).badge
+        val lines = heroText?.takeIf { it.film === m && it.room == room }
+            ?: HeroText(m,room,text).also { heroText = it }
         if (badge.isNotBlank()) {
             paint.color = 0xffffb326.toInt()
             text.textSize = 21f
@@ -420,13 +518,10 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         label(m.name,x,y+250,62f,room,bold=true)
         val score = m.score.takeIf { it.isNotBlank() }
         if (score != null) label(score+"分",x,y+315,27f,100f,0xffffcf53.toInt(),true)
-        label(listOf(m.year,m.area,m.category).filter(String::isNotBlank).joinToString("   "),x+if(score==null) 0f else 105f,y+315,26f,room-105)
-        val intro = m.description.ifBlank { m.subTitle }.take(300).replace('\n',' ')
-        text.textSize = 24f
-        val split = text.breakText(intro,true,room,null)
-        label(intro.take(split),x,y+382,24f,room,muted)
-        label(intro.drop(split),x,y+419,24f,room,muted)
-        label(listOfNotNull(m.director.takeIf(String::isNotBlank)?.let {"导演："+it},m.actor.takeIf(String::isNotBlank)?.let {"主演："+it}).joinToString("  ·  "),x,y+477,21f,room,muted)
+        label(lines.meta,x+if(score==null) 0f else 105f,y+315,26f,room-105)
+        label(lines.first,x,y+382,24f,room,muted)
+        label(lines.second,x,y+419,24f,room,muted)
+        label(lines.credits,x,y+477,21f,room,muted)
         for (i in 0..1) {
             val bx = x+i*224
             val by = y+536
@@ -444,24 +539,23 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         val w = if (banner) 284f else 239f
         val h = if (banner) 160f else 352f
         val stride = if (banner) 304f else 263f
-        val index = if (banner) hero else if (line == row) cardIndex() else 0
-        var offset = offsetFor(index,line)
-        if ((banner && row == 0 || line == row) && from != 0f) {
-            val t = ((android.os.SystemClock.uptimeMillis()-moveStart)/165f).coerceIn(0f,1f)
-            offset += from * (1-t)*(1-t)*(1-t)
-            if (t < 1) postInvalidateOnAnimation() else from = 0f
+        val offset = when {
+            line == row -> horizontal.sample(frameTime)
+            banner -> offsetFor(hero, 0)
+            else -> shelfOffsets[line-1]
         }
         save()
         clipRect(originX-10,y-10,edgeX,y+h+10)
-        for (i in max(0,(offset/stride).toInt())..min(items.lastIndex,ceil((offset+edgeX-originX)/stride).toInt())) {
+        val first = max(0,(offset/stride).toInt())
+        val last = min(items.lastIndex,ceil((offset+edgeX-originX)/stride).toInt()-1)
+        for (i in first..last) {
             val x = originX+i*stride-offset
             if (x >= edgeX) break
             val m = items[i]
-            val url = if (banner) usablePosterUrl(m.backdrop).ifBlank { usablePosterUrl(m.picture) }
-                else usablePosterUrl(m.picture).ifBlank { usablePosterUrl(m.backdrop) }
-            val key = url to if (banner) PosterSize.WIDE_CARD else PosterSize.CARD
+            val card = cardData(m)
+            val key = if (banner) card.wide else card.poster
             visible.add(key)
-            val cover = if (url.isEmpty()) null else request(key)
+            val cover = if (key.first.isEmpty()) null else request(key)
             val bitmap = (cover?.image as? android.graphics.drawable.BitmapDrawable)?.bitmap
             save()
             translate(x,y)
@@ -483,7 +577,6 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
             drawRoundRect(0f,0f,w,h,13f,13f,paint)
             paint.shader = null
             restore()
-            if (highlight && line == row && i == column) ring(x,y,w,h,13f)
             label(m.name,x+14,y+h-if(banner) 16 else 48,if(banner) 22f else 25f,w-28,bold=true)
             if (!banner) {
                 label(m.subTitle.ifBlank { m.category },x+14,y+h-16,20f,w-89,muted)
@@ -493,7 +586,7 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
                     drawRoundRect(x+w-64,y+12,x+w-10,y+46,9f,9f,paint)
                     label(m.score,x+w-56,y+37,21f,45f,Color.BLACK,true)
                 }
-                val badge = m.cardBadge
+                val badge = card.badge
                 if (badge.isNotBlank()) {
                     text.textSize = 19f
                     val bw = min(w-92,text.measureText(badge)+23)
@@ -503,7 +596,15 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
                 }
             }
         }
+        if (highlight && line == row && !more)
+            ring(originX + cursor.sample(frameTime) * stride - offset, y, w, h, 13f)
         restore()
+        // One neighbour in the direction of motion, after visible requests.
+        if (running && line == row && travel != 0 && !reduce && !vertical.moving(frameTime)) {
+            val next = items.getOrNull(if (travel > 0) last + 1 else first - 1) ?: return
+            val key = if (banner) cardData(next).wide else cardData(next).poster
+            if (key.first.isNotEmpty()) { visible.add(key); request(key) }
+        }
     }
 
     private var touchX = 0f
@@ -534,7 +635,7 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
             val bx = x-originX-14
             when {
                 y >= edgeY-188 -> {
-                    val index = floor((x-originX+offsetFor(hero,0))/304).toInt()
+                    val index = floor((x-originX+horizontal.sample(frameTime))/304).toInt()
                     banners.getOrNull(index)?.let(detail)
                 }
                 y in edgeY-364..edgeY-296 && bx in 0f..202f -> play(movie)
@@ -542,12 +643,13 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
                 else -> if (row == 0) performClick() else detail(movie)
             }
         } else {
-            val line = min(row-1,max(0,shelves.size-2)) + (y/437).toInt()
+            val contentY = y + vertical.sample(frameTime)
+            val line = floor(contentY/437).toInt()
             val group = shelves.getOrNull(line) ?: return true
-            if (y%437 < 90) {
+            if (contentY%437 < 90) {
                 if (group.isCategory && x > edgeX-200) category(group.categoryId)
             } else {
-                val offset = if (line+1 == row) offsetFor(cardIndex(),row) else 0f
+                val offset = if (line+1 == row) horizontal.sample(frameTime) else shelfOffsets[line]
                 group.movies.getOrNull(floor((x-originX+offset)/263).toInt())?.let(detail)
             }
         }
@@ -559,14 +661,25 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         canvas.save()
         canvas.scale(unit,unit)
         visible.clear()
-        if (row <= 0) {
+        frameTime = android.os.SystemClock.uptimeMillis()
+        val scroll = vertical.sample(frameTime)
+        if (scroll <= -edgeY && row <= 0 && showShelfBackground) showShelfBackground = false
+        if (vertical.moving(frameTime) || horizontal.moving(frameTime) || cursor.moving(frameTime))
+            postInvalidateOnAnimation()
+        if (scroll < 0f) {
             backdropKey?.let { visible.add(it) }
+            canvas.save()
+            canvas.translate(0f, -edgeY-scroll)
+            canvas.clipRect(bounds)
             canvas.hero()
-        } else {
-            val start = min(row-1,max(0,shelves.size-2))
-            for (j in start..min(start+1,shelves.lastIndex)) {
+            canvas.restore()
+        }
+        if (scroll > -edgeY) {
+            val start = max(0, floor(scroll/437f).toInt())
+            val end = min(shelves.lastIndex, floor((scroll+edgeY-18f)/437f).toInt())
+            for (j in start..end) {
                 val group = shelves[j]
-                val y = 64f+437*(j-start)
+                val y = 64f+437*j-scroll
                 canvas.label(group.title,originX,y,31f,stripWidth-180,bold=true)
                 if (group.isCategory) {
                     if (highlight && row == j+1 && more) canvas.ring(edgeX-190,y-32,151f,44f,20f)
@@ -576,7 +689,7 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
             }
         }
         canvas.restore()
-        if (row > 0) { backdrop = null; backdropKey = null }
+        if (scroll >= 0f) { backdrop = null; backdropKey = null }
         retried.retainAll(visible)
         val iterator = art.iterator()
         while (iterator.hasNext()) {

@@ -207,7 +207,8 @@ internal class AppUpdates @JvmOverloads constructor(app: Application,
                         active -> startTransfer(result)
                         else -> state.value = UpdateState(Step.Available, result)
                     }
-                } else if (manual) state.value = fallback?.copy(hidden = false) ?: UpdateState(Step.Current)
+                } else if (manual) state.value = current?.takeIf { it.step == Step.Paused }?.copy(hidden = false)
+                    ?: fallback?.copy(hidden = false) ?: UpdateState(Step.Current)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 ensureActive()
@@ -218,9 +219,9 @@ internal class AppUpdates @JvmOverloads constructor(app: Application,
                     else -> "版本信息格式异常，请稍后重试。"
                 }
                 if (manual) {
-                    val local = fallback ?: offlinePackage()
-                    state.value = local?.copy(hidden = false, message = "$reason 可安装之前下载的版本。")
-                        ?: current?.takeIf { it.step == Step.Paused }?.copy(hidden = false, message = reason)
+                    val paused = current?.takeIf { it.step == Step.Paused }
+                    state.value = paused?.copy(hidden = false, message = reason)
+                        ?: (fallback ?: offlinePackage())?.copy(hidden = false, message = "$reason 可安装之前下载的版本。")
                         ?: UpdateState(Step.Failed, message = reason)
                 }
             }

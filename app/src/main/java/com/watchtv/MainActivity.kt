@@ -77,7 +77,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (android.os.Build.VERSION.SDK_INT >= 24 && !limitedRendering() &&
+        if (android.os.Build.VERSION.SDK_INT >= 24 &&
             !reduceEffects.value && (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_HARDWARE_ACCELERATED) != 0) {
             stopSampling = observeFrames(window) {
                 reduceEffects.value = true
