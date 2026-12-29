@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
@@ -227,20 +228,36 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
     val animateFilters = LocalInteractionEffects.current && !LocalReduceEffects.current
     val topGuard = with(LocalDensity.current) { focusGutter.roundToPx() }
     var focusedRow by remember(query, pageActive, tvLayout) { mutableIntStateOf(-1) }
+    var filterHeight by remember(query, tvLayout) { mutableIntStateOf(0) }
+    val filterEntry = remember { FocusRequester() }
     var filterMotion by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     DisposableEffect(query, pageActive, tvLayout) {
         onDispose { filterMotion?.cancel() }
     }
-    fun moveFilters(show: Boolean) {
+    fun moveFilters(show: Boolean, explicit: Boolean = false) {
         filterMotion?.cancel()
         filterMotion = directoryScope.launch {
             // Wait for the card's bring-into-view request. Two simultaneous scrolls
             // cancel each other, especially when the second row is partly visible.
             withFrameNanos { }
             snapshotFlow { grid.isScrollInProgress }.first { !it }
-            val offset = if (show) 0 else (grid.layoutInfo.beforeContentPadding - topGuard).coerceAtLeast(0)
+            val layout = grid.layoutInfo
+            if (!explicit) {
+                // Never pull a focused poster back under the bottom of a short screen.
+                val first = layout.visibleItemsInfo.firstOrNull { it.index == 1 } ?: return@launch
+                if (!show && first.size.height * 2 + layout.mainAxisItemSpacing + topGuard * 2 >
+                    layout.viewportSize.height) return@launch
+                if (!show && first.offset.y - layout.viewportStartOffset <= topGuard) return@launch
+                if (show && filterHeight + layout.mainAxisItemSpacing + first.size.height + topGuard >
+                    layout.viewportEndOffset) return@launch
+            }
+            val offset = if (show) 0 else (layout.beforeContentPadding - topGuard).coerceAtLeast(0)
             val item = if (show) 0 else 1
             if (animateFilters) grid.animateScrollToItem(item, offset) else grid.scrollToItem(item, offset)
+            if (explicit && show) {
+                withFrameNanos { }
+                if (layout.totalItemsCount > 0 && grid.layoutInfo.visibleItemsInfo.any { it.index == 0 }) filterEntry.requestFocus()
+            }
         }
     }
     val activeFilters = remember(available, state.filters, state.category, state.categories) {
@@ -258,7 +275,9 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
             top = if (wide) (80 * unit).dp else 10.dp, bottom = if (wide) (36 * unit).dp else 90.dp),
         horizontalArrangement = Arrangement.spacedBy(if (wide) (36 * unit).dp else 10.dp), verticalArrangement = Arrangement.spacedBy(maxOf(10.dp, focusGutter))) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Column(Modifier.fillMaxWidth().then(if (wide) Modifier.sheetSurface()
+            Column(Modifier.fillMaxWidth().then(if (tvLayout) Modifier.onSizeChanged { filterHeight = it.height }
+                .focusRequester(filterEntry).focusGroup() else Modifier)
+                .then(if (wide) Modifier.sheetSurface()
                 .padding(horizontal = (30 * unit).dp, vertical = (22 * unit).dp) else Modifier)
                 .padding(bottom = if (wide) 0.dp else 6.dp), verticalArrangement = Arrangement.spacedBy(if (wide) (18 * unit).dp else 8.dp)) {
                 if (!wide && available.isNotEmpty()) {
@@ -311,7 +330,7 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
                         Key.DirectionRight -> if (index % columns < columns - 1) index + 1 else return@onPreviewKeyEvent false
                         Key.DirectionUp -> {
                             if (tvLayout && index < columns && grid.firstVisibleItemIndex > 0) {
-                                moveFilters(true)
+                                moveFilters(true, explicit = true)
                                 return@onPreviewKeyEvent true
                             }
                             index - columns
