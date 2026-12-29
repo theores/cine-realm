@@ -1,5 +1,6 @@
 package com.watchtv.ui
 
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
@@ -104,15 +105,24 @@ fun StudioDetailContent(state: AppState, onBack: () -> Unit, onPlay: () -> Unit,
                 Modifier.padding(top = if (wide) (12 * unit).dp else 4.dp), color = Muted, fontSize = if (wide) (26 * unit).sp else 12.sp, maxLines = 2)
         }
     }
+    var truncated by remember(movie.description) { mutableStateOf(false) }
     val synopsis: @Composable () -> Unit = {
         val pending = state.busy && info.lines.isEmpty()
-        Column {
-            Text(if (pending) "" else movie.description.ifBlank { "暂无简介" }, Modifier.fillMaxWidth().padding(top = if (wide) (16 * unit).dp else 4.dp)
-                .then(if (wide || pending) Modifier.heightIn(min = if (wide) (103.5f * unit).dp else 58.5.dp) else Modifier).testTag("detail-synopsis"),
-                color = if (wide) StudioColors.Tertiary else Muted, fontSize = if (wide) (23 * unit).sp else 13.sp,
-                lineHeight = if (wide) (34.5f * unit).sp else 19.5.sp, maxLines = if (expanded) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
-            Box(if (wide) Modifier.height(24.dp) else Modifier) {
-                if (!pending && movie.description.length > 100) Text(if (expanded) "收起 >" else "展开 >", Modifier.clickable { expanded = !expanded }.padding(top = 4.dp), color = Mint, fontSize = 12.sp)
+        if (pending || movie.description.isNotBlank()) Column {
+            // Keep the outer block stable across font fallback and CJK line metrics.
+            Box(Modifier.fillMaxWidth().padding(top = if (wide) (16 * unit).dp else 4.dp)
+                .testTag("detail-synopsis")
+                .then(if (wide) Modifier.heightIn(min = (112 * unit).dp) else Modifier)) {
+                Text(if (pending) "" else movie.description, Modifier.fillMaxWidth(),
+                    minLines = if (!wide && pending) 3 else 1,
+                    onTextLayout = { if (!expanded) truncated = it.hasVisualOverflow },
+                    color = StudioColors.Secondary, fontSize = if (wide) (25 * unit).sp else 14.sp,
+                    lineHeight = if (wide) (34.5f * unit).sp else 19.5.sp,
+                    maxLines = if (expanded) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
+            }
+            if (!pending && (truncated || expanded)) {
+                Text(if (expanded) "收起简介" else "展开简介", Modifier.tvRowFocus().clickable(role = Role.Button) { expanded = !expanded }
+                    .padding(horizontal = 5.dp, vertical = 8.dp), color = Mint, fontSize = 13.sp)
             }
         }
     }
@@ -141,7 +151,7 @@ fun StudioDetailContent(state: AppState, onBack: () -> Unit, onPlay: () -> Unit,
     val sources: @Composable () -> Unit = {
         Column {
             Row(Modifier.fillMaxWidth().padding(bottom = if (wide) (12 * unit).dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (wide) "播放线路切换" else "播放线路", Modifier.weight(1f),
+                Text("播放线路", Modifier.weight(1f),
                     fontSize = if (wide) (26 * unit).sp else 14.sp, fontWeight = FontWeight.Bold)
                 if (state.probingLines) {
                     Text("测速中…", color = Mint, fontSize = if (wide) (18 * unit).sp else 11.sp)
@@ -177,40 +187,65 @@ fun StudioDetailContent(state: AppState, onBack: () -> Unit, onPlay: () -> Unit,
         line?.episodes.orEmpty().mapIndexed { i, ep -> episodeLabel(i, ep.name) }
     }
     val longest = remember(labels) { labels.maxOfOrNull { it.length } ?: 2 }
+    val episodeList = rememberLazyListState()
+    val jumpScope = rememberCoroutineScope()
     val episodes: @Composable () -> Unit = {
         val spacing = if (wide) (16 * unit).dp else 8.dp
         val height = if (wide) (64 * unit).dp.coerceAtLeast(40.dp) else 42.dp
         val textWidth = with(androidx.compose.ui.platform.LocalDensity.current) {
             (if (longest <= 3) 26 else (longest * 14).coerceAtMost(144)).sp.toDp()
         }
-        val title: @Composable () -> Unit = {
-            Text(if (wide) "选集轨道 (${labels.size} 集)" else "选集 (${labels.size} 集)",
-                Modifier.padding(bottom = if (wide) (12 * unit).dp else 10.dp),
-                fontSize = if (wide) (26 * unit).sp else 14.sp, fontWeight = FontWeight.Bold)
-            if (labels.isEmpty()) Text("暂无可用剧集", color = Muted, fontSize = 12.sp)
-        }
         Column(Modifier.fillMaxSize()) {
-            if (wide) title()
-            // Share the portrait scroll container; only compose episode rows near the viewport.
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val inset = if (wide) 4.dp else 16.dp
-                val minimum = maxOf(height, textWidth + 14.dp)
+                val minimum = maxOf(if (wide) maxOf(height, (94 * unit).dp) else height, textWidth + 14.dp)
                 val columns = ((maxWidth - inset * 2 + spacing) / (minimum + spacing)).toInt().coerceAtLeast(1)
-                LazyColumn(Modifier.fillMaxSize().testTag(if (wide) "tv-detail-episodes" else "detail-scroll"),
-                    contentPadding = if (wide) PaddingValues(inset) else PaddingValues(start = inset, end = inset, top = 16.dp, bottom = 40.dp)) {
-                    if (!wide) {
-                        item("synopsis", "synopsis") { Column(Modifier.padding(bottom = 20.dp)) { synopsis() } }
-                        item("sources", "sources") { Column(Modifier.padding(bottom = 20.dp)) { sources() } }
-                        item("title", "title") { Column { title() } }
+                val remoteJump = LocalTvMode.current || LocalRemoteControls.current
+                var target by remember(movie.id, line?.id) { mutableIntStateOf(-1) }
+                val title: @Composable () -> Unit = {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("选集 (${labels.size} 集)", fontSize = if (wide) (27 * unit).sp else 15.sp, fontWeight = FontWeight.Bold)
+                        if (labels.size > 40) LazyRow(Modifier.weight(1f).padding(start = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items((labels.size + 29) / 30) { group ->
+                                val firstIndex = group * 30
+                                val end = minOf(firstIndex + 30, labels.size)
+                                Text("${firstIndex + 1}–$end", Modifier.tvRowFocus().clip(ControlShape)
+                                    .background(if (info.episode in firstIndex until end) Color(0xff203957) else Panel)
+                                    .clickable(role = Role.Button) {
+                                        jumpScope.launch {
+                                            episodeList.scrollToItem(firstIndex / columns + if (wide) 0 else 3)
+                                            if (remoteJump) target = firstIndex
+                                        }
+                                    }.padding(horizontal = 11.dp, vertical = 6.dp), color = if (info.episode in firstIndex until end) Mint else Color.White, fontSize = 13.sp)
+                            }
+                        }
                     }
-                    items((labels.size + columns - 1) / columns, contentType = { "episodes" }) { row ->
-                        Row(Modifier.fillMaxWidth().padding(top = if (row == 0) 0.dp else 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(spacing)) {
-                            repeat(columns) { col ->
-                                val i = row * columns + col
-                                if (i < labels.size) EpisodeCell(labels[i], info.episode == i, height, Modifier.weight(1f)) {
-                                    onSelect(line!!.id, i, true)
-                                } else Spacer(Modifier.weight(1f))
+                    if (labels.isEmpty() && !state.busy) Text("暂无可用剧集", color = Muted, fontSize = 12.sp)
+                }
+                Column(Modifier.fillMaxSize()) {
+                    if (wide) title()
+                    LazyColumn(Modifier.fillMaxSize().testTag(if (wide) "tv-detail-episodes" else "detail-scroll"), state = episodeList,
+                        contentPadding = if (wide) PaddingValues(inset) else PaddingValues(start = inset, end = inset, top = 16.dp, bottom = 40.dp)) {
+                        if (!wide) {
+                            item("synopsis", "synopsis") { Column(Modifier.padding(bottom = 20.dp)) { synopsis() } }
+                            item("sources", "sources") { Column(Modifier.padding(bottom = 20.dp)) { sources() } }
+                            item("title", "title") { Column { title() } }
+                        }
+                        items((labels.size + columns - 1) / columns, contentType = { "episodes" }) { row ->
+                            Row(Modifier.fillMaxWidth().padding(top = if (row == 0) 0.dp else 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(spacing)) {
+                                repeat(columns) { col ->
+                                    val i = row * columns + col
+                                    val focus = if (target == i && i < labels.size) {
+                                        val entry = remember { FocusRequester() }
+                                        LaunchedEffect(i) { entry.requestFocus(); target = -1 }
+                                        Modifier.focusRequester(entry)
+                                    } else Modifier
+                                    if (i < labels.size) EpisodeCell(labels[i], info.episode == i, height, Modifier.weight(1f).then(focus)) {
+                                        onSelect(line!!.id, i, true)
+                                    } else Spacer(Modifier.weight(1f))
+                                }
                             }
                         }
                     }
@@ -255,11 +290,11 @@ private fun LineChip(
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(50)
     val bg = when {
-        selected -> Color(0xff245fb3)
+        selected -> StudioColors.Selected
         else -> StudioColors.Surface3
     }
     Row(
-        Modifier.height(if (wide) (48 * unit).dp else 36.dp)
+        Modifier.height(if (wide) (56 * unit).dp else 38.dp).focusLift(focused, 1.035f)
             .onFocusChanged { focused = it.isFocused }
             .clip(shape)
             .background(bg)
@@ -272,7 +307,7 @@ private fun LineChip(
         Text(
             name,
             color = Color.White,
-            fontSize = if (wide) (20 * unit).sp else 13.sp,
+            fontSize = if (wide) (23 * unit).sp else 13.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
         )
@@ -295,8 +330,8 @@ private fun LineChip(
 internal fun EpisodeCell(label: String, selected: Boolean, height: androidx.compose.ui.unit.Dp, modifier: Modifier, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Box(modifier.pressMotion().heightIn(min = height)
-        .onFocusChanged { focused = it.isFocused }.clip(ControlShape).remoteHighlight(focused, ControlShape)
-        .background(if (selected) Color(0xff245fb3) else Panel)
+        .focusLift(focused, 1.035f).onFocusChanged { focused = it.isFocused }.clip(ControlShape).remoteHighlight(focused, ControlShape)
+        .background(if (selected) StudioColors.Selected else Panel)
         .border(.65.dp, StudioColors.Hairline, ControlShape)
         .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 5.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
         Text(label, color = Color.White, fontSize = 14.sp,

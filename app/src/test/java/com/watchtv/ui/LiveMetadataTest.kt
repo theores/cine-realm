@@ -66,6 +66,8 @@ class LiveMetadataTest {
             Box(Modifier.requiredSize(393.dp, 774.dp)) { StudioLiveContent(listOf(ChannelPresentation("频道甲", "央视", schedule = schedule))) { plays++ } }
         } } }
         compose.onNodeWithText("正播：午间节目").assertIsDisplayed()
+        compose.onNodeWithTag("programme-progress", useUnmergedTree = true).assertIsDisplayed()
+            .assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(.5f, 0f..1f))
         compose.onNode(hasText("下午节目", substring = true)).assertIsDisplayed()
         compose.onNodeWithContentDescription("查看频道甲节目单").performTouchInput { click(center) }
         compose.onNodeWithTag("live-programme-dialog").assertIsDisplayed()

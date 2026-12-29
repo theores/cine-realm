@@ -148,6 +148,7 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
     private val cursor = DeckMotion()
     private var frameTime = 0L
     private var shelfOffsets = FloatArray(0)
+    private var shelfTitleWidths = FloatArray(0)
     private var travel = 0
     private val shelfStart get() = if (row <= 0) -edgeY else 437f * min(row - 1, max(0, shelves.size - 2))
     private fun resetMotion() {
@@ -190,7 +191,7 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         val c = Canvas(it)
         val p = Paint()
         p.shader = LinearGradient(0f,0f,320f,0f,
-            intArrayOf(0xff080b13.toInt(),0xc5080b13.toInt(),0x35080b13,0x16080b13.toInt()),
+            intArrayOf(0xff080b13.toInt(),0xd5080b13.toInt(),0x49080b13,0x16080b13.toInt()),
             floatArrayOf(0f,.24f,.73f,1f), Shader.TileMode.CLAMP)
         c.drawPaint(p)
         p.shader = LinearGradient(0f,0f,0f,180f,
@@ -235,6 +236,9 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         geometry()
         if (changedFeed) {
             shelfOffsets = FloatArray(shelves.size)
+            text.textSize = 31f
+            text.isFakeBoldText = true
+            shelfTitleWidths = FloatArray(shelves.size) { text.measureText(shelves[it].title) }
             resetMotion()
         }
         changed()
@@ -455,7 +459,7 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
 
     private fun Canvas.ring(x: Float, y: Float, w: Float, h: Float, r: Float) {
         paint.style = Paint.Style.STROKE
-        paint.color = 0xff79ccff.toInt()
+        paint.color = 0xff9edaff.toInt()
         paint.strokeWidth = 4f
         drawRoundRect(x-3,y-3,x+w+3,y+h+3,r+3,r+3,paint)
         paint.style = Paint.Style.FILL
@@ -503,28 +507,29 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         drawBitmap(shade,null,bounds,paint)
         val x = originX+14
         val y = edgeY-900f
-        val room = (edgeX-x)*.73f
+        val room = (edgeX-x)*.65f
         val m = movie
         val badge = cardData(m).badge
         val lines = heroText?.takeIf { it.film === m && it.room == room }
             ?: HeroText(m,room,text).also { heroText = it }
+        val lift = if (lines.first.isEmpty() && lines.credits.isEmpty()) 75f else 0f
         if (badge.isNotBlank()) {
             paint.color = 0xffffb326.toInt()
             text.textSize = 21f
             val w = (text.measureText(badge)+34f).coerceAtMost(320f)
-            drawRoundRect(x,y+122,x+w,y+160,12f,12f,paint)
-            label(badge,x+14,y+149,21f,w-23,Color.BLACK,true)
+            drawRoundRect(x,y+122+lift,x+w,y+160+lift,12f,12f,paint)
+            label(badge,x+14,y+149+lift,21f,w-23,Color.BLACK,true)
         }
-        label(m.name,x,y+250,62f,room,bold=true)
+        label(m.name,x,y+246+lift,if (m.name.length > 15) 50f else 62f,room,bold=true)
         val score = m.score.takeIf { it.isNotBlank() }
-        if (score != null) label(score+"分",x,y+315,27f,100f,0xffffcf53.toInt(),true)
-        label(lines.meta,x+if(score==null) 0f else 105f,y+315,26f,room-105)
+        if (score != null) label(score+"分",x,y+310+lift,27f,100f,0xffffcf53.toInt(),true)
+        label(lines.meta,x+if(score==null) 0f else 105f,y+310+lift,26f,room-105)
         label(lines.first,x,y+382,24f,room,muted)
         label(lines.second,x,y+419,24f,room,muted)
         label(lines.credits,x,y+477,21f,room,muted)
         for (i in 0..1) {
             val bx = x+i*224
-            val by = y+536
+            val by = y+536-lift
             val selected = highlight && row == -1 && column == i
             paint.color = if (selected) Color.WHITE else if (i == 0) 0xff208ef1.toInt() else 0xe3222836.toInt()
             drawRoundRect(bx,by,bx+202,by+68,34f,34f,paint)
@@ -681,6 +686,10 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
                 val group = shelves[j]
                 val y = 64f+437*j-scroll
                 canvas.label(group.title,originX,y,31f,stripWidth-180,bold=true)
+                if (highlight && row == j + 1 && !more) {
+                    val startX = originX + shelfTitleWidths[j] + 34f
+                    canvas.label(group.movies[column].name, startX, y, 26f, edgeX - startX - 208f, muted)
+                }
                 if (group.isCategory) {
                     if (highlight && row == j+1 && more) canvas.ring(edgeX-190,y-32,151f,44f,20f)
                     canvas.label("查看全部  ›",edgeX-170,y,23f,136f,blue)

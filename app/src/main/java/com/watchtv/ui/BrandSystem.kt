@@ -85,8 +85,10 @@ internal fun RoundControl(label: String, icon: String, onClick: () -> Unit, modi
 
 @Composable
 internal fun Modifier.focusLift(focused: Boolean, factor: Float = 1.045f): Modifier {
-    val scale by animateFloatAsState(if (focused) factor else 1f, if (LocalInteractionEffects.current)
-        spring(dampingRatio = .86f, stiffness = 550f) else snap(), label = "focusLift")
+    if (!LocalInteractionEffects.current || (!LocalTvMode.current && !LocalRemoteControls.current)) return this
+    if (LocalReduceEffects.current || LocalLimitedRendering.current) return this
+    val scale by animateFloatAsState(if (focused) factor else 1f,
+        spring(dampingRatio = .88f, stiffness = 560f), label = "focusLift")
     return graphicsLayer { scaleX = scale; scaleY = scale }
 }
 

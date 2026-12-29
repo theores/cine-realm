@@ -40,8 +40,12 @@ internal fun usablePosterUrl(value: String): String =
     value.trim().takeUnless { it.equals("null", true) || it.equals("undefined", true) }.orEmpty()
 
 @Composable
-fun DefaultPoster(modifier: Modifier = Modifier) {
-    Box(modifier.background(Brush.linearGradient(listOf(Color(0xFF27364F), Color(0xFF28233D), Color(0xFF141622)))), contentAlignment = Alignment.Center) {
+fun DefaultPoster(modifier: Modifier = Modifier, scenic: Boolean = false) {
+    if (scenic) {
+        Box(modifier.background(Brush.linearGradient(listOf(Color(0xff1b3046), Color(0xff1d1e32), Color(0xff0d1320)))))
+        return
+    }
+    Box(modifier.background(Brush.linearGradient(listOf(Color(0xFF202D42), Color(0xFF171E30), Color(0xFF101522)))), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
             NavIcon("film", StudioColors.Secondary.copy(.6f), Modifier.size(23.dp))
             Text("暂无封面", color = StudioColors.Secondary, fontSize = 10.sp)
@@ -63,7 +67,7 @@ fun PosterImage(
     val posterUrl = usablePosterUrl(url)
     if (posterUrl.isEmpty()) {
         if (active) LaunchedEffect(posterUrl) { latestResult?.invoke(false) }
-        DefaultPoster(modifier)
+        DefaultPoster(modifier, size == PosterSize.BACKDROP || size == PosterSize.WIDE_CARD)
         return
     }
 
@@ -73,7 +77,7 @@ fun PosterImage(
     var status by remember(source, size) { mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty) }
     // Retain successful painters while the tab is hidden; defer new network requests until it is visible.
     if (!active && status !is AsyncImagePainter.State.Success) {
-        if (status is AsyncImagePainter.State.Error) DefaultPoster(modifier) else Box(modifier.background(Panel))
+        if (status is AsyncImagePainter.State.Error) DefaultPoster(modifier, size == PosterSize.BACKDROP || size == PosterSize.WIDE_CARD) else Box(modifier.background(Panel))
         return
     }
     val context = LocalContext.current
@@ -107,6 +111,6 @@ fun PosterImage(
                 }
             })
         val failure = status as? AsyncImagePainter.State.Error
-        if (failure != null && !(alternate != null && source == posterUrl)) DefaultPoster(Modifier.fillMaxSize())
+        if (failure != null && !(alternate != null && source == posterUrl)) DefaultPoster(Modifier.fillMaxSize(), size == PosterSize.BACKDROP || size == PosterSize.WIDE_CARD)
     }
 }

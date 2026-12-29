@@ -71,7 +71,6 @@ internal fun StudioLiveContent(catalog: LiveCatalog,
         rows.mapIndexedNotNull { index, (group, members) -> if (members.isEmpty()) group to index else null }.toMap()
     }
     val selectedGroup = remember(groups) { mutableStateOf(groups.firstOrNull().orEmpty()) }
-    var selected by remember { mutableStateOf(channels.firstOrNull()?.id.orEmpty()) }
     var directoryFocused by remember { mutableStateOf(false) }
     val groupList = rememberLazyListState()
     val grid = rememberLazyListState()
@@ -164,14 +163,13 @@ internal fun StudioLiveContent(catalog: LiveCatalog,
                             fontSize = if (wide) (28 * unit).sp else 12.sp, fontWeight = FontWeight.Bold)
                         else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (wide) (24 * unit).dp else 8.dp)) {
                             members.forEachIndexed { column, channel ->
-                                val isSelected by remember(channel.id) { derivedStateOf { selected == channel.id } }
-                                LiveChannelCard(channel, selected = if (tv) playingChannelId == channel.id else isSelected,
+                                LiveChannelCard(channel, selected = playingChannelId == channel.id,
                                     modifier = Modifier.weight(1f).then(if (channel.id == grouped[group]?.firstOrNull()?.id)
                                         Modifier.focusRequester(firstChannelFocus.getValue(group)) else Modifier)
                                         .onFocusChanged { if (it.hasFocus) selectedGroup.value = group },
                                     onMoveLeft = if (wide && column == 0) ({
                                         runCatching { groupFocus[group]?.requestFocus() == true }.getOrDefault(false)
-                                    }) else null, onGuide = { guideChannel = channel }, onPlay = { selected = channel.id; onSelect(channel) })
+                                    }) else null, onGuide = { guideChannel = channel }, onPlay = { onSelect(channel) })
                             }
                             repeat(columns - members.size) { Spacer(Modifier.weight(1f)) }
                         }

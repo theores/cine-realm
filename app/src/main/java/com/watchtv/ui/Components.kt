@@ -5,6 +5,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -165,8 +166,8 @@ internal fun PageEmptyState(icon: String, title: String, detail: String, modifie
     actions: @Composable RowScope.() -> Unit = {}) {
     Column(modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(66.dp).sheetSurface(CircleShape, raised = true), contentAlignment = Alignment.Center) {
-            NavIcon(icon, StudioColors.Secondary, Modifier.size(30.dp))
+        Box(Modifier.size(64.dp).background(Brush.verticalGradient(listOf(Color(0xff233c54), Color(0xff151d2d))), CircleShape), contentAlignment = Alignment.Center) {
+            NavIcon(icon, StudioColors.Focus, Modifier.size(28.dp))
         }
         Text(title, Modifier.padding(top = 14.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -276,8 +277,9 @@ fun MovieCard(movie: Movie, modifier: Modifier = Modifier, onFocused: (() -> Uni
     val shape = posterCardShape
     val height = posterHeight ?: if (compact) 120.dp else if (wide) (390 * unit).dp else 165.dp
     val lightFocus = remote && (LocalLimitedRendering.current || LocalReduceEffects.current)
+    val titleFocus = remember { mutableStateOf(false) }
     val focusEffect = if (remote) {
-        var focused by remember { mutableStateOf(false) }
+        var focused by titleFocus
         val scale by animateFloatAsState(if (focused) PosterFocusScale else 1f,
             when {
                 !LocalInteractionEffects.current -> androidx.compose.animation.core.snap()
@@ -304,7 +306,7 @@ fun MovieCard(movie: Movie, modifier: Modifier = Modifier, onFocused: (() -> Uni
             val style = androidx.compose.ui.graphics.drawscope.Stroke(stroke)
             onDrawWithContent {
                 drawContent()
-                if (focused) drawRoundRect(Color(0xff79ccff), androidx.compose.ui.geometry.Offset(stroke/2,stroke/2),
+                if (focused) drawRoundRect(StudioColors.Focus, androidx.compose.ui.geometry.Offset(stroke/2,stroke/2),
                     Size(size.width-stroke, size.height-stroke), radius, style = style)
             }
         } else Modifier.remoteHighlight(focused, shape)
@@ -324,15 +326,13 @@ fun MovieCard(movie: Movie, modifier: Modifier = Modifier, onFocused: (() -> Uni
         indication = null, role = Role.Button, onClick = onClick, onLongClick = onLongClick)
     else Modifier.combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick)
     Box(modifier.height(height).pressMotion().then(if (remote) focusEffect else focusEffect.clip(shape)).then(click)) {
-        MovieCardContent(movie, compact, wide, unit)
+        MovieCardContent(movie, compact, wide, unit, titleFocus, !lightFocus && LocalInteractionEffects.current)
     }
 }
 
-// Focus changes only affect the outer graphics layer. Skip the artwork, badges
-// and text subtree when the selected card changes on the remote.
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.MovieCardContent(
-    movie: Movie, compact: Boolean, wide: Boolean, unit: Float
+    movie: Movie, compact: Boolean, wide: Boolean, unit: Float, titleFocus: State<Boolean>, allowMarquee: Boolean
 ) {
         StudioPoster(movie, Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(posterShade))
@@ -343,14 +343,23 @@ private fun androidx.compose.foundation.layout.BoxScope.MovieCardContent(
         if (movie.score.isNotEmpty() && !compact) StudioBadge(movie.score, Modifier.align(Alignment.TopEnd).padding(8.dp), gold = true, fontSize = if (wide) (22 * unit).toInt().coerceAtLeast(10) else 11)
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = if (compact) 6.dp else if (wide) (20 * unit).dp else 10.dp,
             vertical = if (compact) 6.dp else if (wide) (16 * unit).dp else 8.dp)) {
-            Text(movie.name, color = Color.White, fontSize = if (compact) 11.sp else if (wide) (29 * unit).sp else 13.sp,
-                lineHeight = if (wide) (35 * unit).sp else 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            MovieCardTitle(movie.name, titleFocus, allowMarquee, compact, wide, unit)
             if (!compact) Row(Modifier.padding(top = 3.dp)) {
                 Text(movie.subTitle.ifBlank { movie.category }, Modifier.weight(1f), color = Muted,
-                    fontSize = if (wide) (23 * unit).sp else 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    fontSize = if (wide) (24 * unit).sp else 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (movie.year.isNotBlank()) Text(movie.year, color = Muted, fontSize = if (wide) (22 * unit).sp else 11.sp)
             }
         }
+}
+
+// Read focus here so moving the remote doesn't recompose the poster and badges.
+@Composable
+private fun MovieCardTitle(name: String, focus: State<Boolean>, allowMarquee: Boolean, compact: Boolean, wide: Boolean, unit: Float) {
+    val marquee = focus.value && allowMarquee
+    Text(name, if (marquee) Modifier.basicMarquee(iterations = 1, initialDelayMillis = 850) else Modifier,
+        color = Color.White, fontSize = if (compact) 11.sp else if (wide) (29 * unit).sp else 13.sp,
+        lineHeight = if (wide) (35 * unit).sp else 17.sp, fontWeight = FontWeight.Bold,
+        maxLines = if (focus.value && !marquee) 2 else 1, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable

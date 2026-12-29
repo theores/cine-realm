@@ -320,8 +320,8 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
             }
             LaunchedEffect(castState.active) { if (!castState.active) castRemotePage = false }
             androidx.compose.animation.AnimatedVisibility(remoteVisible,
-                enter = if (pageAnimations) slideInHorizontally(tween(230)) { it / 6 } + fadeIn(tween(210)) else EnterTransition.None,
-                exit = if (pageAnimations) slideOutHorizontally(tween(210)) { it / 6 } + fadeOut(tween(170)) else ExitTransition.None) {
+                enter = if (pageAnimations) slideInHorizontally(tween(SurfaceEnterMs)) { it / 6 } + fadeIn(tween(210)) else EnterTransition.None,
+                exit = if (pageAnimations) slideOutHorizontally(tween(SurfaceExitMs)) { it / 6 } + fadeOut(tween(170)) else ExitTransition.None) {
                 CastRemotePage(castControls, {
                     castRemotePage = false
                     castScope.launch {
@@ -378,9 +378,9 @@ private fun PageScaffold(state: AppState, model: AppViewModel, first: FocusReque
             val tabs = listOf("HOME", "LIBRARY", "LIVE", "MINE")
             val direction = if (tabs.indexOf(targetState) > tabs.indexOf(initialState)) 1 else -1
             val ease = androidx.compose.animation.core.LinearOutSlowInEasing
-            val enter = slideInHorizontally(tween(290, easing = ease)) { direction * it / 12 } +
+            val enter = slideInHorizontally(tween(SurfaceEnterMs, easing = ease)) { direction * it / 12 } +
                 fadeIn(tween(220, easing = ease))
-            val exit = slideOutHorizontally(tween(240, easing = ease)) { -direction * it / 18 } +
+            val exit = slideOutHorizontally(tween(SurfaceEnterMs, easing = ease)) { -direction * it / 18 } +
                 fadeOut(tween(200, easing = FastOutSlowInEasing))
             (enter togetherWith exit).using(null)
         }, label = "primaryContent") { page ->

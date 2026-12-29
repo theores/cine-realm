@@ -117,7 +117,9 @@ fun MobileShell(screen: Screen, onNavigate: (Screen) -> Unit, onSearch: () -> Un
             val collapse = progress.coerceIn(0f, 1f)
             val shape = remember { RoundedCornerShape(33.dp) }
             val tint = remember(blur) { Brush.verticalGradient(if (blur)
-                listOf(Color(0x84333b4c), Color(0xad111520)) else listOf(Color(0xcf292f3e), Color(0xdf131824))) }
+                listOf(Color(0xaf30384a), Color(0xe1111520)) else listOf(Color(0xf0262b38), Color(0xfa111521))) }
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height((100 - 14 * collapse).dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x9908090f)))))
             Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = 18.dp, vertical = 10.dp)
                 .widthIn(max = 470.dp).fillMaxWidth(1f - .20f * progress).height((66 - 14 * progress).dp).testTag("primary-navigation")
                 .clip(shape).border(.8.dp, glassRim, shape)) {
@@ -219,8 +221,8 @@ fun TvShell(state: AppState, onNavigate: (Screen) -> Unit, onExit: () -> Unit,
                     ((viewportHeight - (196 * unit).dp) / wideTabs.size).coerceAtLeast(44.dp))
                 val position by tabPosition(wideTabs.indexOfFirst { it.first == state.screen })
                 Column(Modifier.fillMaxWidth().clip(capsule)
-                    .background(Brush.verticalGradient(listOf(Color(0xac283143), Color(0x86131825))))
-                    .border(.8.dp, glassRim, capsule).padding(horizontal = (8 * unit).dp, vertical = (14 * unit).dp),
+                    .background(Brush.verticalGradient(listOf(Color(0x49283143), Color(0x17131825))))
+                    .padding(horizontal = (8 * unit).dp, vertical = (14 * unit).dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     BrandMark((76 * unit).dp, Modifier.padding(top = (6 * unit).dp), com.watchtv.BuildConfig.NAME)
                     Spacer(Modifier.height((18 * unit).dp))
@@ -304,12 +306,12 @@ private fun TvMenuItem(label: String, icon: String, active: Boolean, unit: Float
     val shape = RoundedCornerShape(50)
     Column(Modifier.fillMaxWidth().height(height).pressMotion().focusRequester(requester)
         .focusProperties { up = previous ?: FocusRequester.Cancel; down = next ?: FocusRequester.Cancel }
-        .onFocusChanged { focused = it.isFocused }
-        .clip(shape).drawWithContent {
+        .onFocusChanged { focused = it.isFocused }.focusLift(focused, 1.03f)
+        .clip(shape).background(if (focused) Color.White.copy(.10f) else Color.Transparent).drawWithContent {
             drawContent()
             if (focused) {
                 val stroke = 2.dp.toPx()
-                drawRoundRect(Color(0xff79ccff), topLeft = androidx.compose.ui.geometry.Offset(stroke/2, stroke/2),
+                drawRoundRect(StudioColors.Focus, topLeft = androidx.compose.ui.geometry.Offset(stroke/2, stroke/2),
                     size = androidx.compose.ui.geometry.Size(size.width-stroke, size.height-stroke),
                     cornerRadius = androidx.compose.ui.geometry.CornerRadius((size.minDimension-stroke)/2),
                     style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))

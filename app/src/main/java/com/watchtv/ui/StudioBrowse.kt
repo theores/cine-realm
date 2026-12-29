@@ -23,6 +23,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -184,6 +186,8 @@ internal fun SearchCategoryFilters(search: SearchInputState, movies: List<Movie>
 @Composable
 fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter: (String, String) -> Unit,
     onMovie: (Movie) -> Unit, onMore: () -> Unit, onRetry: () -> Unit) {
+    var folded by rememberSaveable { mutableStateOf(false) }
+    val directoryScope = rememberCoroutineScope()
     var extraOpen by rememberSaveable { mutableStateOf(false) }
     var savedFilters by remember(state.server, state.category) { mutableStateOf(state.page.filters) }
     if (state.page.filters.isNotEmpty()) SideEffect { savedFilters = state.page.filters }
@@ -219,6 +223,34 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
     val unit = if (wide) LocalStudioScale.current else 1f
     val focusGutter = posterFocusGutter()
     val columns = if (wide) 5 else 3
+    val tvLayout = wide && LocalTvMode.current
+    val animateFilters = LocalInteractionEffects.current && !LocalReduceEffects.current
+    val topGuard = with(LocalDensity.current) { focusGutter.roundToPx() }
+    var focusedRow by remember(query, pageActive, tvLayout) { mutableIntStateOf(-1) }
+    var filterMotion by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    DisposableEffect(query, pageActive, tvLayout) {
+        onDispose { filterMotion?.cancel() }
+    }
+    fun moveFilters(show: Boolean) {
+        filterMotion?.cancel()
+        filterMotion = directoryScope.launch {
+            // Wait for the card's bring-into-view request. Two simultaneous scrolls
+            // cancel each other, especially when the second row is partly visible.
+            withFrameNanos { }
+            snapshotFlow { grid.isScrollInProgress }.first { !it }
+            val offset = if (show) 0 else (grid.layoutInfo.beforeContentPadding - topGuard).coerceAtLeast(0)
+            val item = if (show) 0 else 1
+            if (animateFilters) grid.animateScrollToItem(item, offset) else grid.scrollToItem(item, offset)
+        }
+    }
+    val activeFilters = remember(available, state.filters, state.category, state.categories) {
+        buildList {
+            state.categories.firstOrNull { it.id == state.category }?.name?.let { add(it) }
+            for ((key, value) in state.filters) if (value.isNotBlank()) {
+                available.entries.firstOrNull { it.key.equals(key,true) }?.value?.firstOrNull { it.value == value }?.let { add(it.name) }
+            }
+        }.joinToString(" · ").ifBlank { "全部影片" }
+    }
     val targets = if (LocalTvMode.current || LocalRemoteControls.current)
         remember(grid, query) { mutableMapOf<Int, FocusRequester>() } else null
     LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize().pageScroll().testTag("library-grid"), state = grid,
@@ -229,24 +261,34 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
             Column(Modifier.fillMaxWidth().then(if (wide) Modifier.sheetSurface()
                 .padding(horizontal = (30 * unit).dp, vertical = (22 * unit).dp) else Modifier)
                 .padding(bottom = if (wide) 0.dp else 6.dp), verticalArrangement = Arrangement.spacedBy(if (wide) (18 * unit).dp else 8.dp)) {
-                FilterRow("类型", state.categories.map { it.id to it.name }, state.category, wide, onCategory)
-                listOf("area" to "地区", "year" to "年代", "sort" to "排序").forEach { (key, label) ->
-                    val actual = available.entries.firstOrNull { it.key.equals(key, true) }
-                    if (actual != null) {
-                        val defaultName = if (key == "sort") actual.value.firstOrNull { it.value.isBlank() }?.name?.ifBlank { "默认" } ?: "默认" else "全部"
-                        FilterRow(label, listOf("" to defaultName) + actual.value.filter { it.value.isNotBlank() }.distinctBy { it.value }.map { it.value to it.name },
-                            state.filters.entries.firstOrNull { it.key.equals(actual.key, true) }?.value.orEmpty(), wide, { onFilter(actual.key, it) })
+                if (!wide && available.isNotEmpty()) {
+                    Row(Modifier.fillMaxWidth().testTag("filter-summary").tvRowFocus().clickable(role = Role.Button) { folded = !folded }
+                        .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(activeFilters, Modifier.weight(1f), color = StudioColors.Primary, fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (folded) "展开筛选" else "收起筛选", color = Mint, fontSize = 13.sp)
                     }
                 }
-                val extras = available.filterKeys { it.lowercase() !in listOf("area", "year", "sort") }
-                if (extraOpen) extras.forEach { (key, options) ->
-                    FilterRow(when (key.lowercase()) { "category", "cid" -> "分类"; "language" -> "语言"; "plot" -> "剧情"; else -> key },
-                        listOf("" to "全部") + options.filter { it.value.isNotBlank() }.distinctBy { it.value }.map { it.value to it.name },
-                        state.filters[key].orEmpty(), wide) { onFilter(key, it) }
-                }
-                if (extras.isNotEmpty()) Box(Modifier.fillMaxWidth(), contentAlignment = if (wide) Alignment.CenterEnd else Alignment.Center) {
-                    Text(if (extraOpen) "▲ 收起更多筛选" else "▼ 展开更多筛选",
-                        Modifier.testTag("library-extra-filter").clickable { extraOpen = !extraOpen }.padding(horizontal = 8.dp, vertical = 6.dp), color = Mint, fontSize = 11.sp)
+                if (wide || !folded || available.isEmpty()) {
+                    FilterRow("类型", state.categories.map { it.id to it.name }, state.category, wide, onCategory)
+                    listOf("area" to "地区", "year" to "年代", "sort" to "排序").forEach { (key, label) ->
+                        val actual = available.entries.firstOrNull { it.key.equals(key, true) }
+                        if (actual != null) {
+                            val defaultName = if (key == "sort") actual.value.firstOrNull { it.value.isBlank() }?.name?.ifBlank { "默认" } ?: "默认" else "全部"
+                            FilterRow(label, listOf("" to defaultName) + actual.value.filter { it.value.isNotBlank() }.distinctBy { it.value }.map { it.value to it.name },
+                                state.filters.entries.firstOrNull { it.key.equals(actual.key, true) }?.value.orEmpty(), wide, { onFilter(actual.key, it) })
+                        }
+                    }
+                    val extras = available.filterKeys { it.lowercase() !in listOf("area", "year", "sort") }
+                    if (extraOpen) extras.forEach { (key, options) ->
+                        FilterRow(when (key.lowercase()) { "category", "cid" -> "分类"; "language" -> "语言"; "plot" -> "剧情"; else -> key },
+                            listOf("" to "全部") + options.filter { it.value.isNotBlank() }.distinctBy { it.value }.map { it.value to it.name },
+                            state.filters[key].orEmpty(), wide) { onFilter(key, it) }
+                    }
+                    if (extras.isNotEmpty()) Box(Modifier.fillMaxWidth(), contentAlignment = if (wide) Alignment.CenterEnd else Alignment.Center) {
+                        Text(if (extraOpen) "▲ 收起更多筛选" else "▼ 展开更多筛选",
+                            Modifier.testTag("library-extra-filter").clickable { extraOpen = !extraOpen }.padding(horizontal = 8.dp, vertical = 6.dp), color = Mint, fontSize = 11.sp)
+                    }
                 }
             }
         }
@@ -267,7 +309,13 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
                     val next = when (event.key) {
                         Key.DirectionLeft -> if (index % columns > 0) index - 1 else return@onPreviewKeyEvent false
                         Key.DirectionRight -> if (index % columns < columns - 1) index + 1 else return@onPreviewKeyEvent false
-                        Key.DirectionUp -> index - columns
+                        Key.DirectionUp -> {
+                            if (tvLayout && index < columns && grid.firstVisibleItemIndex > 0) {
+                                moveFilters(true)
+                                return@onPreviewKeyEvent true
+                            }
+                            index - columns
+                        }
                         Key.DirectionDown -> index + columns
                         else -> return@onPreviewKeyEvent false
                     }
@@ -275,7 +323,20 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
                 }
             }
             MovieCard(movie, Modifier.fillMaxWidth().then(restore).then(arrows),
-                onFocused = if (entryFocus == null) null else ({ if (pageActive) lastFocusedMovie = movie.id }),
+                onFocused = if (!tvLayout && entryFocus == null) null else ({
+                    if (pageActive) {
+                        lastFocusedMovie = movie.id
+                        val row = index / columns
+                        if (tvLayout && row != focusedRow) {
+                            when {
+                                row == 1 && focusedRow == 0 -> moveFilters(false)
+                                row == 0 && focusedRow == 1 -> moveFilters(true)
+                                else -> filterMotion?.cancel()
+                            }
+                            focusedRow = row
+                        }
+                    }
+                }),
                 onClick = { onMovie(movie) })
         }
         if (state.busy) item(span = { GridItemSpan(maxLineSpan) }) { LocalLoading("正在准备影片…") }
@@ -290,7 +351,9 @@ private fun FilterRow(label: String, options: List<Pair<String, String>>, select
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.width(if (wide) (90 * unit).dp else 34.dp), color = StudioColors.Tertiary, fontSize = if (wide) (24 * unit).sp else 11.sp, fontWeight = FontWeight.Bold)
         val choices = remember(options) { options.distinctBy { it.first } }
-        LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(if (wide) (20 * unit).dp else 6.dp)) {
+        // The outer chips need space for focus scaling inside the lazy viewport.
+        LazyRow(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = if (wide) 4.dp else 0.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (wide) (20 * unit).dp else 6.dp)) {
             items(choices, key = { it.first }) { (value, name) ->
                 var focused by remember { mutableStateOf(false) }
                 val chosen = selected == value
@@ -299,7 +362,7 @@ private fun FilterRow(label: String, options: List<Pair<String, String>>, select
                     chosen -> Color(0xff254873)
                     else -> StudioColors.Surface
                 }
-                Box(Modifier.onFocusChanged { focused = it.isFocused }.clip(shape).background(fill).remoteHighlight(focused, shape)
+                Box(Modifier.onFocusChanged { focused = it.isFocused }.focusLift(focused, 1.035f).clip(shape).background(fill).remoteHighlight(focused, shape)
                     .selectable(selected = chosen, role = Role.Button) { onSelect(value) }
                     .padding(horizontal = if (wide) (24 * unit).dp else 13.dp, vertical = if (wide) (12 * unit).dp else 8.dp)) {
                     Text(name, color = if (chosen) Color.White else Muted,

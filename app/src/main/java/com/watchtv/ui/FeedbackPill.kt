@@ -33,7 +33,7 @@ internal fun FeedbackPill(message: String, icon: String = "check", undo: (() -> 
         visible = true
         delay(duration)
         visible = false
-        if (motion) delay(180)
+        if (motion) delay(SurfaceExitMs.toLong())
         onEnd()
     }
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
@@ -43,7 +43,7 @@ internal fun FeedbackPill(message: String, icon: String = "check", undo: (() -> 
         AnimatedVisibility(visible,
             enter = if (motion) fadeIn(tween(160)) + scaleIn(spring(dampingRatio = .82f, stiffness = 500f), initialScale = .91f) +
                 slideInVertically { if (undo == null) -it / 2 else it / 2 } else EnterTransition.None,
-            exit = if (motion) fadeOut(tween(160)) + scaleOut(tween(160), targetScale = .96f) else ExitTransition.None) {
+            exit = if (motion) fadeOut(tween(SurfaceExitMs)) + scaleOut(tween(SurfaceExitMs), targetScale = .96f) else ExitTransition.None) {
             Row(Modifier.widthIn(max = 380.dp).shadow(14.dp, CircleShape)
                 .background(Color(0xf228282c), CircleShape).border(.5.dp, Color.White.copy(.16f), CircleShape)
                 .semantics { liveRegion = LiveRegionMode.Polite }

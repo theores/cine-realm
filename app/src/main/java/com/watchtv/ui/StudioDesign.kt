@@ -22,6 +22,9 @@ import androidx.compose.ui.unit.sp
 import com.watchtv.data.Movie
 import com.watchtv.data.PosterSize
 
+internal const val SurfaceEnterMs = 240
+internal const val SurfaceExitMs = 180
+
 object StudioColors {
     val Mobile = Color(0xFF08090F)
     val Television = Color(0xFF0C0E16)
@@ -30,7 +33,9 @@ object StudioColors {
     val TvSurface = Color(0xFF1B1F2D)
     val Primary = Color(0xFFF6F7FC)
     val Secondary = Color(0xFFA1A6B3)
-    val Tertiary = Color(0xFF9298AB)
+    val Tertiary = Color(0xFFA2A9BD)
+    val Focus = Color(0xff9edaff)
+    val Selected = Color(0xff245fb3)
     val Blue = Color(0xFF58B6FF)
     val Gold = Color(0xFFFFD60A)
     val Orange = Color(0xFFFF9F0A)
@@ -96,19 +101,19 @@ fun StudioSettingRow(title: String, value: String = "", divider: Boolean = true,
                 NavIcon(icon, Mint, Modifier.size(20.dp))
                 Spacer(Modifier.width(12.dp))
             }
-            Text(title, Modifier.weight(1f), color = Color.White, fontSize = if (roomy) 16.sp else 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(title, Modifier.weight(1f), color = Color.White, fontSize = if (roomy) 16.sp else 15.sp, fontWeight = FontWeight.Medium)
             Text("$value  ›", color = StudioColors.Tertiary, fontSize = if (roomy) 15.sp else 13.sp)
         }
-        if (divider) Box(Modifier.fillMaxWidth().height(.5.dp).background(StudioColors.Hairline))
+        if (divider) Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(.5.dp).background(StudioColors.Hairline))
     }
 }
 
 private val focusRim = androidx.compose.ui.graphics.Brush.verticalGradient(
-    listOf(Color.White, Color(0xffa6d6ff)))
+    listOf(Color.White, StudioColors.Focus))
 
 @Composable
 internal fun Modifier.remoteHighlight(focused: Boolean, shape: androidx.compose.ui.graphics.Shape): Modifier =
-    if (focused && (LocalTvMode.current || LocalRemoteControls.current)) border(2.dp, focusRim, shape) else this
+    if (focused && (LocalTvMode.current || LocalRemoteControls.current)) background(Color.White.copy(alpha = .065f), shape).border(2.dp, focusRim, shape) else this
 
 @Composable
 internal fun Modifier.tvRowFocus(shape: RoundedCornerShape = RoundedCornerShape(16.dp)): Modifier {

@@ -82,16 +82,16 @@ fun StudioSettingsContent(state: AppState,
             PreferenceSwitch("详情页自动播放", "关闭时先显示封面，不加载视频流", state.detailAutoPlay, onAutoPlay)
             PreferenceSwitch("自动连播", "当前剧集结束后播放下一集", state.autoNext, onAutoNext)
             ApplicationSettingRow("默认播放速度", "${preferences.speed}×") { playerOptions = "默认播放速度" }
-            ApplicationSettingRow("进度移动时距", "${preferences.seekSeconds} 秒") { playerOptions = "进度移动时距" }
+            ApplicationSettingRow("快进与快退时长", "${preferences.seekSeconds} 秒") { playerOptions = "快进与快退时长" }
             PreferenceSwitch("进度画面预览", "拖动进度条时预览画面", preferences.seekPreviewEnabled,
                 { enabled -> updatePreferences { it.copy(seekPreviewEnabled = enabled) } })
         } }
         item { StudioSection("点播选线"); StudioGroup(Modifier.fillMaxWidth()) {
             PreferenceSwitch("点播自动切换线路", "当前线路播放失败时尝试其他线路", state.vodAutoSwitch, onVodAutoSwitch)
-            PreferenceSwitch("线路并发测速", "按响应速度排序，仅作参考，不切换正在播放的线路", state.autoPreferLine, onAutoPreferLine)
+            PreferenceSwitch("线路并发测速", "按响应速度排序，保留当前播放线路", state.autoPreferLine, onAutoPreferLine)
         } }
         item { StudioSection("直播换台"); StudioGroup(Modifier.fillMaxWidth()) {
-            PreferenceSwitch("直播自动切换线路", "播放失败、持续超时或电视线路无视频时尝试其他线路", state.liveAutoSwitch, onLiveAutoSwitch)
+            PreferenceSwitch("直播自动切换线路", "播放失败、超时或无画面时尝试其他线路", state.liveAutoSwitch, onLiveAutoSwitch)
             ApplicationSettingRow("换台方向", preferences.channelDirection.label, divider = false) { playerOptions = "换台方向" }
         } }
         item { StudioSection("画面与弹幕"); StudioGroup(Modifier.fillMaxWidth()) {
@@ -128,7 +128,7 @@ fun StudioSettingsContent(state: AppState,
         "画面填充" -> PreferenceOptions(playerOptions, VideoFit.entries, preferences.videoFit, { it.label }, { it.description }, closeOptions) {
             fit -> updatePreferences { it.copy(videoFit = fit) }
         }
-        "进度移动时距" -> PreferenceOptions(playerOptions, playerSeekOptions, preferences.seekSeconds, { "${it} 秒" }, ::seekOptionDetail, closeOptions) {
+        "快进与快退时长" -> PreferenceOptions(playerOptions, playerSeekOptions, preferences.seekSeconds, { "${it} 秒" }, ::seekOptionDetail, closeOptions) {
             seconds -> updatePreferences { it.copy(seekSeconds = seconds) }
         }
         "默认播放速度" -> PreferenceOptions(playerOptions, playerSpeedOptions, preferences.speed, { "${it}×" }, ::speedOptionDetail, closeOptions) {
@@ -228,7 +228,7 @@ internal fun AnimatedStudioDialog(onClose: () -> Unit, visible: Boolean = true, 
             val opening = visibility.targetState
             if (!effects) shade.snapTo(if (opening) .57f else 0f)
             else shade.animateTo(if (opening) .57f else 0f,
-                tween(if (opening) 250 else 180, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                tween(if (opening) SurfaceEnterMs else SurfaceExitMs, easing = androidx.compose.animation.core.FastOutSlowInEasing))
         }
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.matchParentSize().drawBehind { drawRect(Color.Black, alpha = shade.value) }
@@ -242,8 +242,8 @@ internal fun AnimatedStudioDialog(onClose: () -> Unit, visible: Boolean = true, 
                     Modifier.align(if (bottomSheet) Alignment.BottomCenter else Alignment.Center)
                         .padding(horizontal = if (bottomSheet) 12.dp else 24.dp, vertical = 16.dp)
                         .widthIn(max = maxWidth).heightIn(max = maxHeight * .86f),
-                    enter = if (effects) slideInVertically(tween(250, easing = LinearOutSlowInEasing), belowViewport) else EnterTransition.None,
-                    exit = if (effects) slideOutVertically(tween(180, easing = FastOutLinearInEasing), belowViewport) else ExitTransition.None,
+                    enter = if (effects) slideInVertically(tween(SurfaceEnterMs, easing = LinearOutSlowInEasing), belowViewport) else EnterTransition.None,
+                    exit = if (effects) slideOutVertically(tween(SurfaceExitMs, easing = FastOutLinearInEasing), belowViewport) else ExitTransition.None,
                 ) {
                     // Establish the card as a pointer target without consuming its controls' events.
                     Box(Modifier.pointerInput(Unit) {
@@ -345,8 +345,8 @@ private fun PreferenceSwitch(title: String, hint: String, checked: Boolean, onCh
     Row(Modifier.then(rememberPageFocus("switch:" + title)).fillMaxWidth().tvRowFocus().toggleable(checked, role = Role.Switch, onValueChange = onChange).padding(horizontal = 16.dp, vertical = if (wide) 15.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = if (wide) 16.sp else 14.sp)
-            if (hint.isNotBlank()) Text(hint, color = StudioColors.Tertiary, fontSize = if (wide) 13.sp else 11.sp)
+            Text(title, fontSize = if (wide) 16.sp else 15.sp, fontWeight = FontWeight.Medium)
+            if (hint.isNotBlank()) Text(hint, Modifier.padding(top = 3.dp), color = StudioColors.Tertiary, fontSize = if (wide) 13.sp else 12.sp)
         }
         val position by androidx.compose.animation.core.animateFloatAsState(
             if (checked) 1f else 0f, if (LocalInteractionEffects.current) androidx.compose.animation.core.tween(165)
@@ -357,6 +357,7 @@ private fun PreferenceSwitch(title: String, hint: String, checked: Boolean, onCh
             Box(Modifier.offset(x = (18 * position).dp).size(24.dp).clip(RoundedCornerShape(12.dp)).background(Color.White))
         }
     }
+    Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(.5.dp).background(StudioColors.Hairline))
 }
 
 @Composable

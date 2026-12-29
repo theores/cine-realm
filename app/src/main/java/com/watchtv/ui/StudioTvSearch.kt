@@ -149,7 +149,9 @@ internal fun StudioTvSearchContent(state: AppState, onSearch: (String, String) -
         val verticalScale = (maxHeight - top * 2).value.coerceAtLeast(1f) / 900f
         val unit = minOf(LocalStudioScale.current, if (tv) verticalScale else verticalScale.coerceAtLeast(.36f))
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy((40 * unit).dp)) {
-            Column(Modifier.padding(vertical = top).width((520 * unit).dp).fillMaxHeight().testTag("tv-search-input").focusGroup(),
+            Column(Modifier.padding(vertical = top).width((544 * unit).dp).fillMaxHeight().testTag("tv-search-input")
+                .background(Brush.horizontalGradient(listOf(Color(0x292c405a), Color.Transparent)))
+                .padding(horizontal = (12 * unit).dp).focusGroup(),
                 verticalArrangement = Arrangement.spacedBy((14 * unit).dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy((10 * unit).dp)) {
                     SearchPrototypeButton("全键盘", unit, Modifier.weight(1f).height((50 * unit).dp).semantics { selected = !t9 },
@@ -206,7 +208,7 @@ internal fun StudioTvSearchContent(state: AppState, onSearch: (String, String) -
                     contentPadding = PaddingValues(4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     itemsIndexed(keys, key = { _, key -> key }) { index, key ->
                         val letters = if (t9) t9Letters[index].ifEmpty { "0 · 空格" } else ""
-                        SearchPrototypeButton(key, unit, Modifier.testTag(if (t9) "t9-group-${key}" else "search-key-${key}").then(if (t9) Modifier.aspectRatio(1f) else Modifier.height((60 * unit).dp.coerceAtLeast(32.dp)))
+                        SearchPrototypeButton(key, unit, Modifier.testTag(if (t9) "t9-group-${key}" else "search-key-${key}").then(if (t9) Modifier.aspectRatio(1f) else Modifier.height((65 * unit).dp.coerceAtLeast(32.dp)))
                             .onPreviewKeyEvent { if ((index % columns == columns - 1 || index == keys.lastIndex) && it.type == KeyEventType.KeyDown && it.key == Key.DirectionRight) { focusResults(); true } else false },
                             keyboard = true, subtitle = letters, requester = keyFocus[key], onFocused = { lastKey = key }) {
                                 if (t9) openedGroup = key else edit(insertSearchText(search.editor, key))
@@ -310,14 +312,15 @@ private fun SearchPrototypeButton(text: String, unit: Float, modifier: Modifier 
     keyboard: Boolean = false, list: Boolean = false, locked: Boolean = false, subtitle: String = "", requester: FocusRequester? = null,
     onFocused: () -> Unit = {}, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) if (keyboard) 1.08f else if (list) 1.03f else 1.05f else 1f,
-        tween(160), label = "prototypeFocus")
+    val light = LocalReduceEffects.current || LocalLimitedRendering.current
+    val scale by animateFloatAsState(if (focused && !light && LocalInteractionEffects.current) if (keyboard) 1.065f else 1.03f else 1f,
+        tween(135), label = "searchFocus")
     val shape = RoundedCornerShape(((if (list) 24 else if (keyboard) 20 else 28) * unit).dp)
-    val fill = when { selected -> Color(0xff25599b); else -> StudioColors.Surface3 }
+    val fill = when { focused -> Color(0xff30567f); selected -> StudioColors.Selected; else -> StudioColors.Surface3 }
     val ink = StudioColors.Primary
     Box(modifier.then(if (requester != null) Modifier.focusRequester(requester) else Modifier).zIndex(if (focused) 40f else 0f)
         .graphicsLayer {
-            scaleX = scale; scaleY = scale; shadowElevation = if (focused) (18 * unit).dp.toPx() else 0f; this.shape = shape
+            scaleX = scale; scaleY = scale; shadowElevation = if (focused && !light) (9 * unit).dp.toPx() else 0f; this.shape = shape
             ambientShadowColor = Color(0x8C93C5FD); spotShadowColor = Color(0x8C93C5FD)
         }
         .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocused() }.clip(shape)

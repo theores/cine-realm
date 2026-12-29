@@ -222,19 +222,16 @@ fun StudioHomeHeader(onSearch: () -> Unit, onHistory: () -> Unit) {
     Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
         .height(64.dp).testTag("home-header").padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        BrandMark(34.dp, label = com.watchtv.BuildConfig.NAME)
+        BrandMark(32.dp, label = com.watchtv.BuildConfig.NAME)
         Column(Modifier.padding(start = 9.dp).weight(1f)) {
             Text(com.watchtv.BuildConfig.NAME, color = Color.White, fontWeight = FontWeight.Black,
-                fontSize = 20.sp, lineHeight = 22.sp, letterSpacing = 2.sp, maxLines = 1)
-            if (com.watchtv.BuildConfig.NAME == "映界")
-                Text("CINE REALM", color = Color.White.copy(.82f), fontSize = 8.sp,
-                    lineHeight = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                fontSize = 21.sp, lineHeight = 25.sp, letterSpacing = 1.sp, maxLines = 1)
         }
         @Composable fun action(label: String, icon: String, click: () -> Unit) {
             val shape = RoundedCornerShape(50)
             Box(Modifier.size(48.dp).tvRowFocus(shape).semantics { contentDescription = label }
                 .clip(shape).clickable(role = Role.Button, onClick = click).padding(4.dp)
-                .background(Color.Black.copy(.28f), shape).border(.6.dp, Color.White.copy(.2f), shape),
+                .background(Color.Black.copy(.38f), shape).border(.5.dp, Color.White.copy(.14f), shape),
                 contentAlignment = Alignment.Center) { NavIcon(icon, Color.White, Modifier.size(21.dp)) }
         }
         action("观看历史", "history", onHistory)
@@ -304,7 +301,7 @@ private fun MobileFeaturedPager(movies: List<Movie>, active: Boolean, favorites:
             }
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                 0f to Color.Black.copy(.66f), .32f to Color.Transparent, .48f to Color.Black.copy(.07f),
-                .82f to Color.Black.copy(.8f), 1f to StudioColors.Television)))
+                .79f to Color.Black.copy(.74f), 1f to StudioColors.Mobile)))
             Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().graphicsLayer {
                 val delta = if (motion) shift() else 0f
                 translationX = -delta * size.width * .065f
@@ -313,7 +310,7 @@ private fun MobileFeaturedPager(movies: List<Movie>, active: Boolean, favorites:
             }.padding(horizontal = 20.dp, vertical = 20.dp)) {
                 val tag = movie.cardBadge.ifBlank { movie.subTitle.takeIf { it.contains("独播") || it.contains("首播") }.orEmpty() }
                 if (tag.isNotBlank()) StudioBadge(tag, Modifier.padding(bottom = 8.dp), orange = true)
-                Text(movie.name, fontSize = 30.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(movie.name, fontSize = if (movie.name.length > 12) 26.sp else 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(listOf(movie.category, movie.score.takeIf { it.isNotBlank() }?.let { "评分 $it" }.orEmpty(), movie.year).filter(String::isNotBlank).joinToString(" · "),
                     Modifier.padding(top = 5.dp, bottom = 15.dp), color = Color.White.copy(.8f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(Modifier.height(44.dp)
@@ -395,13 +392,13 @@ private fun StudioTvHero(savedIds: Set<String>, featured: List<Movie>, active: B
         Box(Modifier.fillMaxSize().testTag("tv-hero-background-action").semantics { contentDescription = "查看${movie.name}详情" }
             .focusProperties { canFocus = !remote }
             .clickable(role = Role.Button) { onMovie(movie) })
-        val infoHeight = (410 * heroScale).dp
+        val infoHeight = ((if (movie.description.isBlank() && movie.subTitle.isBlank()) 290 else 410) * heroScale).dp
         val infoTop = ((maxHeight - thumbnailsHeight - infoHeight) / 2).coerceAtLeast((96 * heroScale).dp)
         Column(Modifier.align(Alignment.TopStart).padding(start = railSpace + (48 * heroScale).dp, top = infoTop)
             .fillMaxWidth(.63f)) {
             if (movie.cardBadge.isNotBlank()) StudioBadge(movie.cardBadge, orange = true, fontSize = (18 * heroScale).toInt().coerceAtLeast(10))
             Text(movie.name, Modifier.padding(top = (16 * heroScale).dp, bottom = (16 * heroScale).dp),
-                fontSize = (64 * heroScale).sp, lineHeight = (72 * heroScale).sp, fontWeight = FontWeight.Black, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                fontSize = (64 * heroScale).sp, lineHeight = (72 * heroScale).sp, fontWeight = FontWeight.Black, maxLines = 2, overflow = TextOverflow.Ellipsis)
             FlowRow(Modifier.padding(bottom = (16 * heroScale).dp), horizontalArrangement = Arrangement.spacedBy((16 * heroScale).dp),
                 verticalArrangement = Arrangement.spacedBy((8 * heroScale).dp)) {
                 if (movie.score.isNotBlank()) Text("${movie.score}分", color = StudioColors.Gold, fontSize = (26 * heroScale).sp, fontWeight = FontWeight.Bold)
@@ -409,13 +406,14 @@ private fun StudioTvHero(savedIds: Set<String>, featured: List<Movie>, active: B
                     Text(value, color = Color.White.copy(alpha = .8f), fontSize = (24 * heroScale).sp)
                 }
             }
-            Text(movie.description.ifBlank { movie.subTitle.ifBlank { "暂无简介" } },
+            val summary = movie.description.ifBlank { movie.subTitle }
+            if (summary.isNotBlank()) Text(summary,
                 Modifier.fillMaxWidth().height((84 * heroScale).dp).padding(bottom = (16 * heroScale).dp).testTag("tv-hero-synopsis"), color = Muted, fontSize = (24 * heroScale).sp,
                 lineHeight = (34 * heroScale).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(
+            if (summary.isNotBlank() || movie.director.isNotBlank() || movie.actor.isNotBlank()) Text(
                 listOf(movie.director.takeIf(String::isNotBlank)?.let { "导演：$it" }.orEmpty(), movie.actor.takeIf(String::isNotBlank)?.let { "主演：$it" }.orEmpty())
                     .filter(String::isNotBlank).joinToString("  ·  "), Modifier.height((46 * heroScale).dp).padding(bottom = (20 * heroScale).dp),
-                color = Color.White.copy(alpha = .55f), fontSize = (21 * heroScale).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                color = Color.White.copy(alpha = .74f), fontSize = (22 * heroScale).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(Modifier.onPreviewKeyEvent { event ->
                 if (remote && event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) { onTop(); true } else false
             }, horizontalArrangement = Arrangement.spacedBy((20 * heroScale).dp)) {
@@ -529,7 +527,7 @@ internal fun HomeBackground(backdrop: HomeBackdrop, modifier: Modifier = Modifie
             drawRect(Brush.verticalGradient(0f to StudioColors.Television.copy(alpha = .8f),
                 .25f to Color.Transparent, .65f to Color.Transparent, 1f to StudioColors.Television))
             drawRect(Brush.horizontalGradient(
-                0f to Color(0xc8080c16), .16f to Color(0x88080c16), .48f to Color(0x54080c16), .82f to Color.Transparent))
+                0f to Color(0xc8080c16), .17f to Color(0x99080c16), .48f to Color(0x79080c16), .85f to Color.Transparent))
         })
     }
 }

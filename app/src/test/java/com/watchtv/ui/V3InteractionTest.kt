@@ -34,6 +34,69 @@ import org.robolectric.annotation.GraphicsMode
 class V3InteractionTest {
     @get:Rule val compose = createComposeRule()
     private val movies = (0..14).map { Movie("$it", "样例$it") }
+
+    @Test fun foldedPhoneFiltersKeepSelectionAndReopen() {
+        val state = AppState(category = "1", categories = listOf(Category("1", "电影")),
+            filters = mapOf("year" to "2026"), page = MoviePage(movies,
+                filters = mapOf("year" to listOf(FilterOption("2026年", "2026")))))
+        compose.setContent { WatchTheme {
+            Box(Modifier.requiredSize(360.dp, 680.dp)) {
+                StudioLibraryContent(state, {}, { _, _ -> }, {}, {}, {})
+            }
+        } }
+        compose.onNodeWithTag("filter-summary").performClick()
+        compose.onNodeWithText("电影 · 2026年").assertIsDisplayed()
+        compose.onNodeWithText("年代").assertDoesNotExist()
+        compose.onNodeWithTag("filter-summary").performClick()
+        compose.onNodeWithText("2026年").assertIsSelected()
+    }
+
+    @Config(qualifiers = "w960dp-h540dp-land-mdpi")
+    @Test fun tvRangeShortcutFocusesFirstEpisodeWithoutStartingPlayback() {
+        val line = PlayLine("stream", "线路", (1..120).map { Episode("第${it}集", "file:///offline") })
+        val info = PlayInfo(movies[0], listOf(line), line.id, 0, "file:///offline")
+        var picked = -1
+        lateinit var input: InputModeManager
+        compose.setContent {
+            input = LocalInputModeManager.current
+            WatchTheme { CompositionLocalProvider(LocalTvMode provides true, LocalWideMode provides true) {
+                Box(Modifier.requiredSize(960.dp, 540.dp)) {
+                    StudioDetailContent(AppState(detail = info), {}, {}, {}, { _, i, _ -> picked = i })
+                }
+            } }
+        }
+        compose.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
+        compose.onNodeWithText("91–120").performClick()
+        compose.onNodeWithText("91").assertIsDisplayed().assertIsFocused()
+        compose.runOnIdle { assertEquals(-1, picked) }
+        compose.onNodeWithText("91").performClick()
+        compose.runOnIdle { assertEquals(90, picked) }
+    }
+    @Config(qualifiers = "w960dp-h540dp-land-mdpi")
+    @Test fun televisionLibraryReturnsToFiltersWithoutLosingTheColumn() {
+        val state = AppState(category = "1", categories = listOf(Category("1", "电影")), autoLoad = false,
+            page = MoviePage(movies, filters = mapOf("year" to listOf(FilterOption("2026年", "2026")))))
+        lateinit var input: InputModeManager
+        compose.setContent {
+            input = LocalInputModeManager.current
+            WatchTheme { CompositionLocalProvider(LocalTvMode provides true, LocalWideMode provides true) {
+                Box(Modifier.requiredSize(960.dp, 540.dp)) {
+                    StudioLibraryContent(state, {}, { _, _ -> }, {}, {}, {})
+                }
+            } }
+        }
+        compose.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
+        compose.onNodeWithText("2026年").assertIsDisplayed()
+        compose.onNodeWithText("样例2").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+            .performKeyInput { pressKey(Key.DirectionDown) }
+        compose.mainClock.advanceTimeBy(800)
+        compose.onNodeWithText("2026年").assertIsNotDisplayed()
+        compose.onNodeWithText("样例7").assertIsFocused().performKeyInput { pressKey(Key.DirectionUp) }
+        compose.mainClock.advanceTimeBy(800)
+        compose.onNodeWithText("样例2").assertIsFocused()
+        compose.onNodeWithText("2026年").assertIsDisplayed()
+    }
+
     @Test fun televisionPosterFocusScrollKeepsScaledBottomInsideViewport() {
         lateinit var input: InputModeManager
         compose.setContent {

@@ -1,6 +1,7 @@
 package com.watchtv.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -55,7 +56,7 @@ internal fun LiveChannelCard(entry: ChannelPresentation, selected: Boolean, modi
         }.focusLift(focused, 1.025f).clip(ControlShape)
         .background(if (focused) Color(0xff36445d) else if (selected) Color(0xff1d3554) else Panel)
         .border(if (focused) 2.dp else .6.dp,
-            if (focused) Color.White else if (selected) Mint else StudioColors.Hairline, ControlShape)
+            if (focused) StudioColors.Focus else if (selected) Mint else StudioColors.Hairline, ControlShape)
         .clickable(onClick = onPlay).padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.Center) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ChannelLogo(channel.logos, channel.name, Modifier.size(28.dp))
@@ -70,6 +71,15 @@ internal fun LiveChannelCard(entry: ChannelPresentation, selected: Boolean, modi
                 nextProgramme(channel.schedule, now), Modifier.weight(1f))
             if (channel.quality.isNotBlank()) StudioBadge(channel.quality, fontSize = 8)
             if (tv && selected) StudioBadge("正在播放", fontSize = 9)
+        }
+        channel.schedule?.current(now)?.let { show ->
+            val fraction = ((now - show.startMs).toFloat() / (show.endMs - show.startMs).coerceAtLeast(1L)).coerceIn(0f, 1f)
+            val track = androidx.compose.foundation.shape.RoundedCornerShape(50)
+            Box(Modifier.padding(top = 7.dp).fillMaxWidth().height(3.dp).clip(track)
+                .background(Color.White.copy(.12f)).testTag("programme-progress").progressSemantics(fraction)) {
+                Box(Modifier.fillMaxWidth(fraction).fillMaxHeight()
+                    .background(if (selected || focused) Mint else StudioColors.Focus.copy(.66f), track))
+            }
         }
     }
 }

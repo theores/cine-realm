@@ -20,7 +20,7 @@ import com.watchtv.AppState
 
 @Composable
 internal fun ProfileAvatar(display: String, large: Boolean = false, avatar: ByteArray? = null) {
-    Box(Modifier.size(if (large) 84.dp else 66.dp).background(Brush.linearGradient(
+    Box(Modifier.size(if (large) 84.dp else 68.dp).background(Brush.linearGradient(
         listOf(Color(0xff85baff), Color(0xff5661cc))), CircleShape)
         .border(1.dp, Color.White.copy(.18f), CircleShape), contentAlignment = Alignment.Center) {
         val initial = display.trim().ifBlank { "映" }
@@ -35,7 +35,7 @@ internal fun ProfileAvatar(display: String, large: Boolean = false, avatar: Byte
 @Composable
 internal fun IdentityCard(state: AppState, open: () -> Unit, scan: () -> Unit) {
     val user = state.viewer ?: return
-    Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
+    Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(Modifier.weight(1f).then(rememberPageFocus("profile-editor")).tvRowFocus()
             .clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = open).padding(4.dp),
@@ -102,16 +102,16 @@ internal fun EmptyCollection(modifier: Modifier, browse: () -> Unit) {
 internal fun ProfileRow(title: String, icon: String, tint: Color, divider: Boolean = true,
                         value: String = "", click: () -> Unit) {
     Row(Modifier.then(rememberPageFocus("row:$title")).fillMaxWidth().tvRowFocus()
-        .clickable(role = Role.Button, onClick = click).padding(horizontal = 15.dp)
+        .clickable(role = Role.Button, onClick = click).padding(horizontal = 16.dp)
         .heightIn(min = if (LocalTvMode.current) 60.dp else 54.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(29.dp).background(tint, RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(30.dp).background(tint, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
             NavIcon(icon, Color.White, Modifier.size(19.dp))
         }
-        Text(title, Modifier.weight(1f).padding(start = 13.dp), color = StudioColors.Primary, fontSize = 16.sp)
+        Text(title, Modifier.weight(1f).padding(start = 12.dp), color = StudioColors.Primary, fontSize = 16.sp)
         if (value.isNotEmpty()) Text(value, Modifier.padding(end = 6.dp), color = StudioColors.Secondary, fontSize = 14.sp)
         NavIcon("chevron", StudioColors.Tertiary, Modifier.size(16.dp))
     }
-    if (divider) Box(Modifier.padding(start = 57.dp).fillMaxWidth().height(.5.dp).background(StudioColors.Hairline))
+    if (divider) Box(Modifier.padding(start = 58.dp).fillMaxWidth().height(.5.dp).background(StudioColors.Hairline))
 }
 
 @Composable

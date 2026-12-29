@@ -137,6 +137,13 @@ fun NavIcon(kind: String, color: Color, modifier: Modifier = Modifier) {
                 drawCircle(color, 4f * s, point(12f, 7f), style = stroke)
                 drawArc(color, 180f, 180f, false, point(4f, 13f), Size(16f * s, 14f * s), style = stroke)
             }
+            "guide" -> {
+                for (row in 1..3) {
+                    val y = row * 6f
+                    drawCircle(color, 1.35f * s, point(4f, y))
+                    line(9f, y, if (y == 18f) 17f else 21f, y)
+                }
+            }
             "history" -> { drawCircle(color, 9f * s, point(12f, 12f), style = stroke); line(12f, 6f, 12f, 12f); line(12f, 12f, 16f, 14f) }
             "trash" -> {
                 line(4f, 6f, 20f, 6f); line(9f, 3f, 15f, 3f); line(9f, 3f, 9f, 6f); line(15f, 3f, 15f, 6f)

@@ -2,6 +2,7 @@ package com.watchtv.ui
 
 import android.util.LruCache
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.foundation.border
@@ -98,7 +99,7 @@ internal fun nextProgramme(schedule: ChannelSchedule?, now: Long) = schedule?.ne
 @Composable
 internal fun ChannelProgrammeText(current: String, next: String, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(current, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(current, color = StudioColors.Secondary, fontSize = if (LocalWideMode.current) (24 * LocalStudioScale.current).sp else 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (next.isNotBlank()) Text(next, color = StudioColors.Tertiary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -113,8 +114,16 @@ internal fun LiveChannelRow(channel: LiveChannel, selected: Boolean, modifier: M
 
 @Composable
 internal fun GuideButton(name: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    FocusButton("节目单", modifier.heightIn(min = 30.dp).semantics { contentDescription = "查看${name}节目单" }, compact = true,
-        fontSize = 10.sp, padding = PaddingValues(horizontal = 7.dp, vertical = 6.dp), onClick = onClick)
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(50)
+    Box(modifier.size(if (LocalTvMode.current) 36.dp else 40.dp)
+        .semantics { contentDescription = "查看${name}节目单" }
+        .onFocusChanged { focused = it.isFocused }.focusLift(focused)
+        .background(if (focused) StudioColors.Selected else Color.Transparent, shape)
+        .remoteHighlight(focused, shape).clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center) {
+        NavIcon("guide", if (focused) Color.White else StudioColors.Secondary, Modifier.size(19.dp))
+    }
 }
 
 @Composable
