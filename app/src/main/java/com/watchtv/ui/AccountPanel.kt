@@ -120,10 +120,10 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
             else -> model.back()
         }
     }
-    fun task(block: suspend () -> Unit) {
+    fun task(keepNotice: Boolean = false, block: suspend () -> Unit) {
         if (busy) return
         busy = true
-        message = null
+        if (!keepNotice) message = null
         scope.launch {
             try { block() }
             catch (e: CancellationException) { throw e }
@@ -157,7 +157,7 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
     }
 
     fun submit(replace: String = "") = task { authenticate(replace) }
-    fun checkServer(input: LanLogin? = null) = task {
+    fun checkServer(input: LanLogin? = null) = task(keepNotice = returning) {
         val config = input?.site ?: ServerConfig.parse(address)
         address = config.origin
         require(config.key.isBlank()) { "请仅填写服务器地址" }
@@ -171,12 +171,15 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
         mode = if (transportError != null || input != null) "closed" else try {
             client.registration()
         } catch (e: CancellationException) { throw e }
-          catch (_: Exception) { "closed" }
+          catch (_: Exception) { "unavailable" }
         site = client.takeIf { transportError == null }
         guestSite = config.takeUnless { restricted }
         if (input == null) model.rememberServer(config)
         if (page != ViewerPage.LOGIN) go(ViewerPage.LOGIN)
-        message = transportError
+        val notice = state.syncMessage?.takeIf { returning && state.signedOut }
+        message = listOfNotNull(notice, transportError,
+            "注册状态暂不可用，可重新连接后再试".takeIf { mode == "unavailable" })
+            .joinToString("\n").ifBlank { null }
         if (input != null) {
             name = input.user
             password = input.password
@@ -192,10 +195,10 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
     }
     BackHandler(enabled = busy || (signingIn && !(entry && page == ViewerPage.SITE))) { back() }
     if (signingIn && page == ViewerPage.LOGIN) {
-        SignIn(model, site, exitLogin, resolving, busy, enteringGuest, message, name, password,
+        SignIn(model, site, exitLogin, resolving, busy, enteringGuest, message, name, password, mode == "unavailable",
             { name = it; message = null }, { password = it; message = null }, ::back,
             { name = ""; email = ""; invite = ""; go(ViewerPage.SITE) }, { checkServer() }, { submit() },
-            if (mode == "closed") null else ({ go(ViewerPage.REGISTER) }),
+            when (mode) { "closed" -> null; "unavailable" -> ({ checkServer() }); else -> ({ go(ViewerPage.REGISTER) }) },
             guestSite?.let { config ->
                 {
                     task {
@@ -289,7 +292,7 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
                             if (!changePassword) {
                                 Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    AvatarEditor(viewer, avatar, !busy, { task(it) }, { avatar = it }, { message = it })
+                                    AvatarEditor(viewer, avatar, !busy, { task(block = it) }, { avatar = it }, { message = it })
                                     Text(viewer?.name.orEmpty(), color = StudioColors.Secondary, fontSize = 15.sp)
                                 }
                                 AccountInput("昵称", nickname, modifier = Modifier.focusRequester(first)) { nickname = it }

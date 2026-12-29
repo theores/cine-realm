@@ -82,17 +82,13 @@ class SyncCaptureActivity : CaptureActivity() {
             override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
             override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
         })
-        val gestures = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        gestures = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 zoomTo(requestedZoom * detector.scaleFactor)
                 return true
             }
         })
-        scanner.setOnTouchListener { view, event ->
-            gestures.onTouchEvent(event)
-            if (event.actionMasked == MotionEvent.ACTION_UP) view.performClick()
-            true
-        }
+        slider.contentDescription = "扫码相机缩放"
         scanner.barcodeView.addStateListener(object : CameraPreview.StateListener {
             override fun previewSized() = Unit
             override fun previewStarted() { previewGeneration++; applyZoom() }
@@ -101,6 +97,13 @@ class SyncCaptureActivity : CaptureActivity() {
             override fun cameraError(error: Exception) { disableZoom() }
         })
         return scanner
+    }
+
+    private var gestures: ScaleGestureDetector? = null
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        gestures?.onTouchEvent(event)
+        return super.dispatchTouchEvent(event) || event.pointerCount > 1
     }
 
     private fun disableZoom() {

@@ -2,6 +2,8 @@ package com.watchtv.ui
 
 import android.util.LruCache
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -50,7 +52,7 @@ data class LiveGuideUiState(val schedules: Map<String, ChannelSchedule> = emptyM
         else -> "当前暂无节目"
     }
 }
-private val LocalDayGuide = compositionLocalOf<suspend (String) -> ChannelSchedule?> { { null } }
+internal val LocalDayGuide = compositionLocalOf<suspend (String) -> ChannelSchedule?> { { null } }
 val LocalLiveGuide = compositionLocalOf { LiveGuideUiState() }
 
 @Composable
@@ -122,10 +124,16 @@ internal fun LiveGuideDialog(name: String, logos: List<String>, schedule: Channe
     val fetch = LocalDayGuide.current
     var day by remember(channelId) { mutableStateOf<ChannelSchedule?>(null) }
     var failed by remember(channelId) { mutableStateOf(false) }
-    LaunchedEffect(channelId) {
+    var request by remember(channelId) { mutableIntStateOf(0) }
+    val today = remember(now / 60_000) { SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(Date(now)) }
+    var fetching by remember(channelId, today, request) { mutableStateOf(channelId.isNotEmpty()) }
+    LaunchedEffect(channelId, today, request) {
+        if (channelId.isEmpty()) return@LaunchedEffect
+        failed = false
         try { day = fetch(channelId) }
         catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (_: Exception) { failed = true }
+        finally { fetching = false }
     }
     val programmes = remember(day, schedule, now / 60_000) {
         day?.today(now).orEmpty().ifEmpty { schedule?.today(now).orEmpty() }
@@ -142,12 +150,14 @@ internal fun LiveGuideDialog(name: String, logos: List<String>, schedule: Channe
     val programmeFocus = remember { FocusRequester() }
     val remote = LocalRemoteControls.current || LocalTvMode.current
     val initialIndex = programmes.indexOfLast { it.startMs <= now }.coerceAtLeast(0)
-    var positioned by remember(name) { mutableStateOf(false) }
-    LaunchedEffect(name, programmes.isNotEmpty(), remote) {
-        if (!positioned && programmes.isNotEmpty()) {
+    var userMoved by remember(channelId, name, today) { mutableStateOf(false) }
+    val dragged by list.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(dragged) { if (dragged) userMoved = true }
+    val anchor = programmes.getOrNull(initialIndex)?.startMs
+    LaunchedEffect(channelId, name, today, programmes.firstOrNull()?.startMs, anchor, initialIndex, remote, userMoved) {
+        if (!userMoved && programmes.isNotEmpty()) {
             list.scrollToItem(initialIndex)
             if (remote) { withFrameNanos { }; runCatching { programmeFocus.requestFocus() } }
-            positioned = true
         }
     }
     PlaybackDrawerDialog(onDismiss, sidePanel = true) { close ->
@@ -163,8 +173,13 @@ internal fun LiveGuideDialog(name: String, logos: List<String>, schedule: Channe
             if (day == null && (schedule?.stale == true || ((guide.failed || failed) && schedule == null))) Text(
                 if (schedule != null) "节目单更新失败，正在显示缓存" else "节目单暂不可用",
                 Modifier.padding(top = 12.dp), color = StudioColors.Orange, fontSize = 11.sp)
-            if (programmes.isEmpty()) Text(when { guide.loading -> "正在加载节目单…"; schedule != null -> "今日暂无节目单"; else -> hint.ifBlank { "今日暂无节目单" } }, Modifier.padding(vertical = 28.dp), color = Muted, fontSize = 13.sp)
-            else LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth().padding(vertical = 14.dp).testTag("live-programme-list"), state = list,
+            if (failed && !fetching) FocusButton("重试加载全天节目", compact = true) { request++ }
+            if (programmes.isEmpty()) Text(when { fetching || guide.loading -> "正在加载节目单…"; schedule != null -> "今日暂无节目单"; else -> hint.ifBlank { "今日暂无节目单" } }, Modifier.padding(vertical = 28.dp), color = Muted, fontSize = 13.sp)
+            else LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth().padding(vertical = 14.dp).testTag("live-programme-list")
+                .onPreviewKeyEvent {
+                    if (it.nativeKeyEvent.keyCode in android.view.KeyEvent.KEYCODE_DPAD_UP..android.view.KeyEvent.KEYCODE_DPAD_DOWN) userMoved = true
+                    false
+                }, state = list,
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 itemsIndexed(programmes, key = { index, _ -> programmeKeys[index] }) { index, programme ->
                     val current = programme.startMs <= now && programme.endMs > now

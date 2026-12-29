@@ -240,6 +240,7 @@ internal fun StudioTvSearchContent(state: AppState, onSearch: (String, String) -
                                 .onPreviewKeyEvent { if (index % columns == 0 && it.type == KeyEventType.KeyDown && it.key == Key.DirectionLeft) { focusInput(); true } else false },
                                 posterHeight = posterHeight, onLongClick = { onPlay(movie) }) { onMovie(movie) }
                         }
+                        if (results && ready && state.pageError != null) item(span = { GridItemSpan(maxLineSpan) }) { PageRetry(onMore) }
                         if (results && (!ready || state.busy)) item(span = { GridItemSpan(maxLineSpan) }) { Text("正在搜索…", color = Muted) }
                     }
                 }

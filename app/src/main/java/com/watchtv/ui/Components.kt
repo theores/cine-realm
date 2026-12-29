@@ -99,6 +99,7 @@ internal fun rememberPageFocus(id: String): Modifier {
 
 val LocalStartupHeroFocus = staticCompositionLocalOf<(() -> Unit)?> { null }
 val LocalPageAnimations = staticCompositionLocalOf { true }
+internal val LocalReduceEffects = compositionLocalOf { false }
 internal val LocalPageActive = compositionLocalOf { true }
 internal val LocalPlayerPreferences = staticCompositionLocalOf { com.watchtv.data.PlayerPreferences() }
 internal val LocalUpdatePlayerPreferences = staticCompositionLocalOf<((com.watchtv.data.PlayerPreferences) -> com.watchtv.data.PlayerPreferences) -> Unit> { {} }
@@ -274,7 +275,7 @@ fun MovieCard(movie: Movie, modifier: Modifier = Modifier, onFocused: (() -> Uni
     val unit = LocalStudioScale.current
     val shape = posterCardShape
     val height = posterHeight ?: if (compact) 120.dp else if (wide) (390 * unit).dp else 165.dp
-    val lightFocus = remote && LocalLimitedRendering.current
+    val lightFocus = remote && (LocalLimitedRendering.current || LocalReduceEffects.current)
     val focusEffect = if (remote) {
         var focused by remember { mutableStateOf(false) }
         val scale by animateFloatAsState(if (focused) PosterFocusScale else 1f,

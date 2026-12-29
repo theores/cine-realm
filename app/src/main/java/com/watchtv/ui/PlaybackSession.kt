@@ -119,6 +119,7 @@ class PlaybackSession(context: Context, val info: PlayInfo, resumeMs: Long, star
         error = null; liveFailure = null; failureSnapshot = null; liveWatchdog.reset()
         player.prepare(); player.play()
     }
+    var rendering by mutableStateOf(false)
     var ready = false
     var castParked by mutableStateOf(false)
     private var beforeCast: PlaybackSnapshot? = null
@@ -319,7 +320,15 @@ fun rememberPlaybackSession(info: PlayInfo?, resumeMs: Long, autoNext: Boolean,
     DisposableEffect(session, lifecycle) {
         var advanced = false
         val player = session.player
+        val started = android.os.SystemClock.elapsedRealtime()
         val listener = object : Player.Listener {
+            private var measured = false
+            override fun onRenderedFirstFrame() {
+                if (!measured && android.util.Log.isLoggable("CineFrames", android.util.Log.DEBUG)) {
+                    measured = true
+                    android.util.Log.d("CineFrames", "firstFrameMs=${android.os.SystemClock.elapsedRealtime() - started}")
+                }
+            }
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0)
                     session.videoAspectRatio = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
@@ -349,7 +358,15 @@ fun rememberPlaybackSession(info: PlayInfo?, resumeMs: Long, autoNext: Boolean,
                     android.util.Log.i("WatchTvPlayback", "同一影片线路改用 H.264 视频软解")
                     return
                 }
-                val reason = playbackFailureReason(error.errorCode)
+                val status = generateSequence<Throwable>(error) { it.cause }.take(8)
+                    .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
+                    .firstOrNull()?.responseCode
+                val reason = when (status ?: 0) {
+                    401, 403 -> "播放授权失效或访问受限"
+                    404, 410 -> "播放地址已失效"
+                    in 500..599 -> "播放服务器暂不可用"
+                    else -> playbackFailureReason(error.errorCode)
+                }
                 session.fail("$reason，请重试或切换其他线路。")
                 session.persist()
             }
@@ -358,7 +375,10 @@ fun rememberPlaybackSession(info: PlayInfo?, resumeMs: Long, autoNext: Boolean,
                 session.playing = ready
                 if (!ready) session.controls = true
             }
-            override fun onIsPlayingChanged(isPlaying: Boolean) { if (!isPlaying) session.persist() }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                session.rendering = isPlaying
+                if (!isPlaying) session.persist()
+            }
         }
         val observer = LifecycleEventObserver { _, event -> when (event) {
             Lifecycle.Event.ON_STOP -> {

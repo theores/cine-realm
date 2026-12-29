@@ -66,8 +66,25 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    internal val reduceEffects = androidx.compose.runtime.mutableStateOf(false)
+    private var stopSampling: (() -> Unit)? = null
+
+    override fun onStop() {
+        stopSampling?.invoke()
+        stopSampling = null
+        super.onStop()
+    }
+
     override fun onStart() {
         super.onStart()
+        if (android.os.Build.VERSION.SDK_INT >= 24 && !limitedRendering() &&
+            !reduceEffects.value && (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_HARDWARE_ACCELERATED) != 0) {
+            stopSampling = observeFrames(window) {
+                reduceEffects.value = true
+                stopSampling?.invoke()
+                stopSampling = null
+            }
+        }
         if (!BuildConfig.DEBUG) ViewModelProvider(this)[com.watchtv.data.AppUpdates::class.java].onForeground()
     }
 

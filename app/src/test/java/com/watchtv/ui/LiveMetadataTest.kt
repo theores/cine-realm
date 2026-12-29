@@ -41,6 +41,25 @@ class LiveMetadataTest {
         EpgProgramme(now + 1_800_000, now + 3_600_000, "下午节目"),
         EpgProgramme(now + 5 * 3_600_000, now + 6 * 3_600_000, "晚间节目")))
 
+    @Test fun dayGuideLoadingCanRetryAndAnchorsTheCurrentProgramme() {
+        val result = kotlinx.coroutines.CompletableDeferred<ChannelSchedule>()
+        var calls = 0
+        val fetch: suspend (String) -> ChannelSchedule? = {
+            if (++calls == 1) result.await()
+            else ChannelSchedule(emptyList(), "", (-48..5).map { i ->
+                EpgProgramme(now + i * 60_000L, now + (i + 1) * 60_000L, "节目 $i")
+            })
+        }
+        compose.setContent { WatchTheme { CompositionLocalProvider(
+            LocalLiveGuide provides LiveGuideUiState(nowMs = now), LocalDayGuide provides fetch
+        ) { LiveGuideDialog("频道", emptyList(), null, "今日暂无节目单", "a") {} } } }
+        compose.onNodeWithText("正在加载节目单…").assertIsDisplayed()
+        compose.onNodeWithText("今日暂无节目单").assertDoesNotExist()
+        compose.runOnIdle { result.completeExceptionally(java.io.IOException()) }
+        compose.onNodeWithText("重试加载全天节目").performClick()
+        compose.onNodeWithText("节目 0").assertIsDisplayed()
+    }
+
     @Test fun guideOpensFullDayWithoutPlayingChannelAndShowsCurrentAndNext() {
         var plays = 0
         compose.setContent { WatchTheme { CompositionLocalProvider(LocalLiveGuide provides LiveGuideUiState(nowMs = now)) {
@@ -180,13 +199,14 @@ class LiveMetadataTest {
             store.save(listOf(LiveSubscription("epg-progressive", "测试订阅", server.url("/channels").toString())))
             store.cache("epg-progressive", listOf(
                 LiveChannel("combined", "频道甲", "测试", "", listOf(server.url("/combined").toString()), tvgId = "shared", epgUrls = listOf(slow, fast)),
+                LiveChannel("missing", "未收录频道", "测试", "", listOf(server.url("/missing").toString()), tvgId = "absent", epgUrls = listOf(fast)),
                 LiveChannel("fast", "频道乙", "测试", "", listOf(server.url("/fast").toString()), tvgId = "shared", epgUrls = listOf(fast))))
             lateinit var model: LiveSourceViewModel
             var guide by mutableStateOf<LiveSourceViewModel?>(null)
             compose.setContent { guide?.let { LiveGuideScope(it.state.collectAsState().value, it) {} } }
             try {
                 compose.runOnIdle { model = LiveSourceViewModel(app); owner.put("live-epg-progressive", model) }
-                compose.waitUntil(5_000) { compose.waitForIdle(); model.state.value.channels.size == 2 }
+                compose.waitUntil(5_000) { compose.waitForIdle(); model.state.value.channels.size == 3 }
                 assertFalse(model.state.value.epgBusy)
                 assertEquals(0, server.requestCount)
                 compose.runOnIdle { guide = model }
@@ -197,6 +217,7 @@ class LiveMetadataTest {
                 compose.waitUntil(10_000) { compose.waitForIdle(); !model.state.value.epgBusy }
                 assertEquals("优先源节目", model.state.value.schedules["combined"]!!.current(current)!!.title)
                 assertEquals("快速源节目", model.state.value.schedules["fast"]!!.current(current)!!.title)
+                assertFalse("缺少频道无需强制重拉节目单", model.state.value.schedules.containsKey("missing"))
                 assertFalse(model.state.value.epgIncomplete)
                 assertFalse(model.state.value.epgFailed)
             } finally { releaseSlow.countDown(); compose.runOnIdle { owner.clear() } }

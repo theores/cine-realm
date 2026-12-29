@@ -18,7 +18,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
-import java.security.MessageDigest
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.TimeUnit
 
 internal data class Release(val version: String, val code: Int, val notes: String, val url: String, val size: Long, val hash: String)
@@ -58,7 +59,7 @@ internal fun siteRelease(json: JSONObject, origin: String, installed: Int): Rele
     return Release(version, code, json.optString("notes").take(16000), "$origin/api/cine-realm.apk", size, digest)
 }
 
-internal enum class Step { Checking, Current, Failed, Available, Downloading, Ready, Permission }
+internal enum class Step { Checking, Current, Failed, Available, Downloading, Paused, Ready, Permission }
 
 internal enum class InstallRoute { SETTINGS, CONFIRM, INSTALL }
 
@@ -108,13 +109,32 @@ internal class AppUpdates @JvmOverloads constructor(app: Application,
 
     fun onForeground(now: Long = android.os.SystemClock.elapsedRealtime()) {
         if (lastForegroundCheck?.let { now - it in 0 until 60_000L } == true) return
-        if (state.value != null || job?.isActive == true) return
+        if (state.value?.hidden == false || job?.isActive == true) return
         lastForegroundCheck = now
         checkForUpdates(false)
     }
     val state = MutableStateFlow<UpdateState?>(null)
     private var job: Job? = null
-    private var call: okhttp3.Call? = null
+    private val files = Mutex()
+    private var ready: UpdateState? = null
+    @Volatile private var call: okhttp3.Call? = null
+
+    private fun rememberVerified(release: Release) {
+        prefs.edit().putString("verifiedOrigin", channel.orEmpty())
+            .putString("verifiedHash", release.hash).putString("verifiedVersion", release.version)
+            .putLong("verifiedSize", release.size).apply()
+    }
+
+    private suspend fun offlinePackage(): UpdateState? = withContext(Dispatchers.IO) {
+        if (prefs.getString("verifiedOrigin", null) != channel.orEmpty()) return@withContext null
+        val version = prefs.getString("verifiedVersion", null) ?: return@withContext null
+        runCatching {
+            val saved = Release(version, releaseCode(version), "", "", prefs.getLong("verifiedSize", 0),
+                prefs.getString("verifiedHash", null).orEmpty())
+            verifyForInstall(saved)
+            UpdateState(Step.Ready, saved, hidden = true)
+        }.getOrNull()
+    }
 
     fun close() {
         installing?.cancel()
@@ -127,25 +147,32 @@ internal class AppUpdates @JvmOverloads constructor(app: Application,
         val current = state.value ?: return
         if (current.step != step) return
         when (step) {
-            Step.Downloading -> state.value = current.copy(hidden = true)
-            Step.Ready, Step.Permission -> state.value = current.copy(step = Step.Ready, hidden = true, justDownloaded = false)
+            Step.Downloading, Step.Paused -> state.value = current.copy(hidden = true)
+            Step.Ready, Step.Permission -> {
+                ready = current.copy(step = Step.Ready, hidden = true, justDownloaded = false)
+                state.value = ready
+                prefs.edit().putString("deferred", current.release?.hash).apply()
+            }
             else -> close()
         }
     }
 
     fun checkForUpdates(manual: Boolean) {
         val current = state.value
-        if (current != null && current.step in setOf(Step.Checking, Step.Downloading, Step.Ready, Step.Permission)) {
+        if (current != null && current.step in setOf(Step.Checking, Step.Downloading, Step.Permission)) {
             if (manual) state.value = current.copy(hidden = false)
             return
         }
-        if (!manual && (job?.isActive == true || state.value != null)) return
-        close()
+        if (!manual && (job?.isActive == true || current?.hidden == false)) return
+        if (current?.step == Step.Ready) ready = current
+        val fallback = ready
+        job?.cancel()
+        call?.cancel()
         if (manual) state.value = UpdateState(Step.Checking)
         val repo = BuildConfig.REPO
         job = viewModelScope.launch {
             try {
-                val result = withContext(Dispatchers.IO) {
+                val fresh = withContext(Dispatchers.IO) {
                     if (channel != null) try {
                         val json = metadata("$channel/api/cine-realm/status").getJSONObject("data")
                         val release = siteRelease(json, channel, BuildConfig.VERSION_CODE)
@@ -158,12 +185,29 @@ internal class AppUpdates @JvmOverloads constructor(app: Application,
                     ensureActive()
                     parseRelease(metadata("https://api.github.com/repos/$repo/releases/latest"), repo, BuildConfig.VERSION_CODE)
                 }
+                val result = fresh?.takeIf { it.code >= (fallback?.release?.code ?: 0) }
                 if (result != null) {
                     val cached = withContext(Dispatchers.IO) {
                         archiveFile(result).isFile && runCatching { verifyForInstall(result) }.isSuccess
                     }
-                    state.value = UpdateState(if (cached) Step.Ready else Step.Available, result)
-                } else if (manual) state.value = UpdateState(Step.Current)
+                    val active = prefs.getString("transfer", null) == result.hash
+                    when {
+                        cached -> {
+                            rememberVerified(result)
+                            ready = UpdateState(Step.Ready, result,
+                                hidden = !manual && prefs.getString("deferred", null) == result.hash)
+                            state.value = ready
+                            forgetTransfer()
+                        }
+                        active && prefs.getBoolean("paused", false) -> {
+                            val bytes = withContext(Dispatchers.IO) { partial(result).length() }
+                            state.value = UpdateState(Step.Paused, result,
+                                (bytes * 100 / result.size).toInt().coerceIn(0, 100), hidden = !manual)
+                        }
+                        active -> startTransfer(result)
+                        else -> state.value = UpdateState(Step.Available, result)
+                    }
+                } else if (manual) state.value = fallback?.copy(hidden = false) ?: UpdateState(Step.Current)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 ensureActive()
@@ -173,7 +217,12 @@ internal class AppUpdates @JvmOverloads constructor(app: Application,
                     is IllegalStateException -> "更新服务暂时不可用（${e.message}）"
                     else -> "版本信息格式异常，请稍后重试。"
                 }
-                if (manual) state.value = UpdateState(Step.Failed, message = reason)
+                if (manual) {
+                    val local = fallback ?: offlinePackage()
+                    state.value = local?.copy(hidden = false, message = "$reason 可安装之前下载的版本。")
+                        ?: current?.takeIf { it.step == Step.Paused }?.copy(hidden = false, message = reason)
+                        ?: UpdateState(Step.Failed, message = reason)
+                }
             }
         }
     }
@@ -189,73 +238,83 @@ internal class AppUpdates @JvmOverloads constructor(app: Application,
         check(!archive.signatures.isNullOrEmpty() && archive.signatures!!.toSet() == installed.signatures!!.toSet())
     }
 
+    private fun partial(release: Release) = File(directory, "${archiveFile(release).name}.part")
+
+    private fun forgetTransfer() {
+        prefs.edit().remove("transfer").remove("paused").apply()
+    }
+
+    fun pause() {
+        val current = state.value?.takeIf { it.step == Step.Downloading } ?: return
+        prefs.edit().putBoolean("paused", true).apply()
+        job?.cancel()
+        call?.cancel()
+        state.value = current.copy(step = Step.Paused, hidden = false)
+    }
+
+    fun cancelTransfer() {
+        val current = state.value ?: return
+        if (current.step !in setOf(Step.Paused, Step.Downloading)) return
+        val release = current.release ?: return
+        forgetTransfer()
+        close()
+        viewModelScope.launch {
+            files.withLock { withContext(Dispatchers.IO) { partial(release).delete() } }
+        }
+    }
+
     fun download(release: Release) {
         if (job?.isActive == true) return
-        val pending = (if (release.url == "$channel/api/cine-realm.apk") localClient else client).newCall(Request.Builder().url(release.url).build())
-        call = pending
+        job = viewModelScope.launch { startTransfer(release) }
+    }
+
+    private suspend fun startTransfer(release: Release) {
+        prefs.edit().putString("transfer", release.hash).putBoolean("paused", false).apply()
         state.value = UpdateState(Step.Downloading, release, hidden = true)
-        job = viewModelScope.launch {
-            try {
+        val source = if (release.url == "$channel/api/cine-realm.apk") localClient else client
+        try {
+            files.withLock {
                 withContext(Dispatchers.IO) {
                     directory.mkdirs()
                     val file = archiveFile(release)
-                    directory.listFiles()?.filter { it.name == "release.apk" ||
-                        (it.name.startsWith("cine-realm-") && it.extension == "apk" && it != file)
-                    }?.forEach { it.delete() }
-                    val temp = File.createTempFile("update", ".apk", directory)
+                    val part = partial(release)
+                    directory.listFiles()?.filter { it.extension == "part" && it != part }?.forEach { it.delete() }
                     try {
-                        val digest = MessageDigest.getInstance("SHA-256")
-                        var count = 0L
-                        var percent = 0
-                        pending.execute().use { response ->
-                            check(response.isSuccessful)
-                            val input = response.body!!.byteStream()
-                            temp.outputStream().use { out ->
-                                val buffer = ByteArray(65536)
-                                while (true) {
-                                    ensureActive()
-                                    val n = input.read(buffer)
-                                    if (n < 0) break
-                                    count += n
-                                    check(count <= release.size)
-                                    digest.update(buffer, 0, n)
-                                    out.write(buffer, 0, n)
-                                    val next = (count * 100 / release.size).toInt()
-                                    if (next != percent) withContext(Dispatchers.Main) {
-                                        percent = next
-                                        state.value = state.value?.copy(progress = next)
-                                    }
-                                }
+                        transferUpdate(source, release, part, { call = it }) { next ->
+                            withContext(Dispatchers.Main) {
+                                state.value = state.value?.copy(progress = next)
                             }
                         }
-                        check(count == release.size && digest.digest().joinToString("") { "%02x".format(it) } == release.hash)
-                        verify(temp, release)
                         ensureActive()
-                        check(temp.renameTo(file))
-                    } finally { temp.delete() }
+                        check(part.renameTo(file))
+                        try { verify(file, release) }
+                        catch (e: Exception) { file.delete(); throw e }
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: java.io.IOException) { throw e }
+                    catch (e: Exception) { part.delete(); throw e }
+                    directory.listFiles()?.filter { it.extension == "apk" && it != file }?.forEach { it.delete() }
                 }
-                state.value = UpdateState(Step.Ready, release, justDownloaded = true)
-            } catch (e: CancellationException) { throw e }
-            catch (_: Exception) {
-                ensureActive()
-                state.value = UpdateState(Step.Failed, release, message = "下载未完成或安装包校验失败，请重新下载。")
+            }
+            forgetTransfer()
+            rememberVerified(release)
+            ready = UpdateState(Step.Ready, release)
+            state.value = ready?.copy(justDownloaded = true)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (e is java.io.IOException) {
+                prefs.edit().putBoolean("paused", true).apply()
+                state.value = state.value?.copy(step = Step.Paused, hidden = false, message = "下载中断，可继续下载。")
+            } else {
+                forgetTransfer()
+                state.value = UpdateState(Step.Failed, release, message = "安装包校验失败，请重新检查更新。")
             }
         }
     }
 
     internal fun verifyForInstall(release: Release): File {
         val file = archiveFile(release)
-        check(file.isFile && file.length() == release.size)
-        val sha = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(65536)
-            while (true) {
-                val n = input.read(buffer)
-                if (n < 0) break
-                sha.update(buffer, 0, n)
-            }
-        }
-        check(sha.digest().joinToString("") { "%02x".format(it) } == release.hash)
+        verifyDigest(file, release)
         verify(file, release)
         return file
     }
@@ -268,6 +327,7 @@ internal class AppUpdates @JvmOverloads constructor(app: Application,
                 withContext(Dispatchers.IO) { verifyForInstall(release) }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
+                ready = null
                 state.value = UpdateState(Step.Failed, release, message = "安装包复验失败，请重新检查更新。")
                 return@launch
             }

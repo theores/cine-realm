@@ -27,6 +27,7 @@ class LiveSourceViewModel(application: Application) : AndroidViewModel(applicati
     private val store = LiveSourceStore(application)
     private val repository = LiveSourceRepository()
     private val epgRepository = EpgRepository(application)
+    private var retrySources = emptySet<String>()
     private var guideJob: Job? = null
     private var guideChannels = emptyList<LiveChannel>()
     private var lastGuideRefresh = 0L
@@ -58,6 +59,7 @@ class LiveSourceViewModel(application: Application) : AndroidViewModel(applicati
         job?.cancel()
         guideJob?.cancel()
         guideChannels = emptyList()
+        retrySources = emptySet()
         lastGuideRefresh = 0L
         site = next
         siteChannels = emptyList()
@@ -145,7 +147,7 @@ class LiveSourceViewModel(application: Application) : AndroidViewModel(applicati
         guideChannels = channels
         guideDay = today
         val urls = channels.flatMap { it.epgUrls }.distinct()
-        val reloadMissing = state.value.epgIncomplete
+        val retry = retrySources
         if (urls.isEmpty()) {
             lastGuideRefresh = System.currentTimeMillis()
             mutable.update { it.copy(schedules = emptyMap(), epgBusy = false, epgFailed = false, epgIncomplete = false) }; return
@@ -172,7 +174,7 @@ class LiveSourceViewModel(application: Application) : AndroidViewModel(applicati
                     urls.forEach { url -> launch {
                         val result = limit.withPermit {
                             try {
-                                Result.success(epgRepository.load(url, force || reloadMissing,
+                                Result.success(epgRepository.load(url, force || url in retry,
                                     onCached = { send(url to Result.success(it)) }))
                             }
                             catch (cancelled: CancellationException) { throw cancelled }
@@ -193,9 +195,15 @@ class LiveSourceViewModel(application: Application) : AndroidViewModel(applicati
                             mergeChannelSchedule(it.schedules[id], schedule, now)
                         }
                         it.copy(schedules = merged, guideNowMs = now,
-                        epgIncomplete = channels.any { channel -> channel.epgUrls.isNotEmpty() && schedules[channel.id]?.today(now).isNullOrEmpty() },
+                        epgIncomplete = channels.any { channel ->
+                            channel.epgUrls.isNotEmpty() && merged[channel.id]?.today(now).isNullOrEmpty() &&
+                                channel.epgUrls.any { url -> guides[url]?.let { it.isFailure || it.getOrNull()?.stale == true } == true }
+                        },
                         epgFailed = guides.values.any { guide -> guide.isFailure || guide.getOrNull()?.stale == true }) }
                 }
+                // A valid schedule can legitimately omit some channels. Only bypass
+                // the four-hour disk cache for sources that actually failed.
+                retrySources = guides.filterValues { it.isFailure || it.getOrNull()?.stale == true }.keys.toSet()
                 lastGuideRefresh = System.currentTimeMillis()
                 val schedules = state.value.schedules
                 val now = lastGuideRefresh

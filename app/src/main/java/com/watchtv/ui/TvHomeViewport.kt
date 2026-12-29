@@ -166,6 +166,11 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
     private val showBackdrop = Runnable { if (running && row <= 0 && banners.isNotEmpty()) loadBackdrop() }
     var running = false
         set(value) {
+            if (value && !field) {
+                art.entries.removeAll { it.value.failed }
+                retried.clear()
+                pendingRetry.clear()
+            }
             field = value
             if (value) changed() else { removeCallbacks(auto); removeCallbacks(showBackdrop) }
         }
@@ -258,8 +263,16 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         })
         removeCallbacks(auto)
         removeCallbacks(showBackdrop)
+        val target = usablePosterUrl(movie.backdrop).ifEmpty { usablePosterUrl(movie.picture) }
+        val changing = target != desiredBackdrop
+        if (changing) {
+            desiredBackdrop = target
+            backdrop = null
+            backdropKey = null
+        }
         if (running && row <= 0) {
-            if (backdrop == null) loadBackdrop() else postDelayed(showBackdrop, 160)
+            if (changing && highlight) postDelayed(showBackdrop, 120)
+            else if (changing || backdrop == null) loadBackdrop()
             if (row == 0 && !highlight) postDelayed(auto, 6000)
         }
         invalidate()
@@ -276,11 +289,22 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
     }
 
     private class Art(var image: Drawable? = null, var task: Disposable? = null) {
+        var failed = false
         var shader: BitmapShader? = null
     }
     private val art = linkedMapOf<Pair<String,PosterSize>, Art>()
+    private val pendingRetry = mutableSetOf<Pair<String,PosterSize>>()
+    private val retried = mutableSetOf<Pair<String,PosterSize>>()
     private val visible = mutableSetOf<Pair<String,PosterSize>>()
     private var backdrop: Drawable? = null
+    private var desiredBackdrop = ""
+    private val retryImages = Runnable {
+        if (running) {
+            art.entries.removeAll { it.value.failed && it.key in pendingRetry }
+            pendingRetry.clear()
+            if (row <= 0) loadBackdrop() else invalidate()
+        }
+    }
     private var backdropKey: Pair<String,PosterSize>? = null
     private fun loadBackdrop() {
         val url = usablePosterUrl(movie.backdrop).ifEmpty { usablePosterUrl(movie.picture) }
@@ -305,7 +329,16 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
                 onError = { _, result ->
                     val alt = if (!retry && result.throwable is java.io.IOException) siteArtwork(site, url) else null
                     if (alt != null) fetch(alt, true)
-                    else if (key == backdropKey) { backdrop = null; invalidate() }
+                    else if (art[key] === entry) {
+                        entry.failed = true
+                        if (key == backdropKey) backdrop = null
+                        if (!retried.contains(key)) {
+                            retried.add(key)
+                            if (pendingRetry.isEmpty()) postDelayed(retryImages, 3500)
+                            pendingRetry.add(key)
+                        }
+                        invalidate()
+                    }
                 }).build())
         }
         fetch(key.first, false)
@@ -313,6 +346,7 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
     }
     fun release() {
         running = false
+        removeCallbacks(retryImages)
         art.values.forEach { it.task?.dispose() }
         art.clear()
         backdrop = null
@@ -367,7 +401,7 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
     private val muted = 0xffcbd2de.toInt()
     private val blue = 0xff72caff.toInt()
     private fun Canvas.hero() {
-        photo(backdrop,0f,0f,edgeX,edgeY,0f)
+        photo(backdrop ?: art[desiredBackdrop to PosterSize.WIDE_CARD]?.image,0f,0f,edgeX,edgeY,0f)
         paint.alpha = 255
         paint.isFilterBitmap = true
         drawBitmap(shade,null,bounds,paint)
@@ -474,6 +508,12 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
 
     private var touchX = 0f
     private var touchY = 0f
+    override fun performClick(): Boolean {
+        super.performClick()
+        select()
+        return true
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (banners.isEmpty()) return false
         val x = event.x / unit
@@ -499,7 +539,7 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
                 }
                 y in edgeY-364..edgeY-296 && bx in 0f..202f -> play(movie)
                 y in edgeY-364..edgeY-296 && bx in 224f..426f -> favorite(movie)
-                else -> detail(movie)
+                else -> if (row == 0) performClick() else detail(movie)
             }
         } else {
             val line = min(row-1,max(0,shelves.size-2)) + (y/437).toInt()
@@ -537,6 +577,7 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         }
         canvas.restore()
         if (row > 0) { backdrop = null; backdropKey = null }
+        retried.retainAll(visible)
         val iterator = art.iterator()
         while (iterator.hasNext()) {
             val e = iterator.next()

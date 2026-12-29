@@ -161,7 +161,7 @@ internal fun LoginField(label: String, hint: String, value: String, secret: Bool
 
 @Composable
 internal fun SignIn(model: AppViewModel, site: ViewerApi?, exit: Boolean, resolving: Boolean, busy: Boolean, guestBusy: Boolean,
-                    notice: String?, user: String, password: String, setUser: (String) -> Unit, setPassword: (String) -> Unit,
+                    notice: String?, user: String, password: String, retryRegistration: Boolean, setUser: (String) -> Unit, setPassword: (String) -> Unit,
                     back: () -> Unit, switchSite: () -> Unit, retry: () -> Unit, submit: () -> Unit,
                     register: (() -> Unit)?, guest: (() -> Unit)?, paired: (ViewerApi) -> Unit) {
     val wide = LocalWideMode.current
@@ -196,7 +196,7 @@ internal fun SignIn(model: AppViewModel, site: ViewerApi?, exit: Boolean, resolv
                 if (site == null && !busy) LoginAction("重新连接", true, false, click = retry)
                 else LoginAction("登录", canSubmit, busy && !guestBusy, click = login)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    if (register != null) LoginAction("注册新账号", ready, false, true, register)
+                    if (register != null) LoginAction(if (retryRegistration) "重试获取注册状态" else "注册新账号", ready, false, true, register)
                     if (guest != null) LoginAction("游客访问", ready, guestBusy, true, guest)
                 }
             }
@@ -224,7 +224,7 @@ internal fun SignIn(model: AppViewModel, site: ViewerApi?, exit: Boolean, resolv
             else AccountAction("登录",
                 Modifier.fillMaxWidth().padding(top = 6.dp), enabled = canSubmit, loading = busy && !guestBusy, click = login)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                if (register != null) AccountAction("注册新账号", plain = true, enabled = !busy, click = register)
+                if (register != null) AccountAction(if (retryRegistration) "重试获取注册状态" else "注册新账号", plain = true, enabled = !busy, click = register)
                 if (guest != null) AccountAction("游客访问", plain = true, enabled = !busy, loading = guestBusy, click = guest)
             }
         }

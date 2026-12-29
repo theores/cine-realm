@@ -46,6 +46,7 @@ internal fun UpdateDialog(updater: AppUpdates, allowDialog: Boolean = true) {
         Step.Failed -> if (release == null) "无法检查更新" else "更新未完成"
         Step.Available -> "发现新版本"
         Step.Downloading -> "正在下载"
+        Step.Paused -> "下载已暂停"
         Step.Ready -> "新版本已就绪"
         Step.Permission -> "允许安装应用"
     }
@@ -57,7 +58,7 @@ internal fun UpdateDialog(updater: AppUpdates, allowDialog: Boolean = true) {
             val info = if (release == null) BuildConfig.VERSION_NAME
                 else release.version + "  ·  %.1f MB".format(release.size / 1048576.0)
             val details = when (state.step) {
-                Step.Downloading -> "${state.progress}%"
+                Step.Downloading, Step.Paused -> "${state.progress}% ${state.message}".trimEnd()
                 Step.Permission -> "请允许来自此应用的安装请求，然后返回继续安装。"
                 Step.Ready -> state.message.ifBlank { "已验证安装包和签名。" }
                 else -> state.message
@@ -80,6 +81,7 @@ internal fun UpdateDialog(updater: AppUpdates, allowDialog: Boolean = true) {
                 progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth(), color = Mint)
             val label = when (state.step) {
                 Step.Available, Step.Downloading -> "后台下载"
+                Step.Paused -> "继续下载"
                 Step.Ready -> "立即安装"
                 Step.Permission -> "继续安装"
                 Step.Failed -> "重试"
@@ -87,12 +89,15 @@ internal fun UpdateDialog(updater: AppUpdates, allowDialog: Boolean = true) {
             }
             FocusButton(label, Modifier.fillMaxWidth(), requester = action, primary = true) {
                 when (state.step) {
-                    Step.Available -> updater.download(requireNotNull(release))
+                    Step.Available, Step.Paused -> updater.download(requireNotNull(release))
                     Step.Failed -> updater.checkForUpdates(true)
                     Step.Ready, Step.Permission -> updater.install(context, requireNotNull(release))
                     else -> dismiss {}
                 }
             }
+            if (state.step == Step.Downloading) FocusButton("暂停下载", Modifier.fillMaxWidth()) { updater.pause() }
+            if (state.step == Step.Downloading || state.step == Step.Paused)
+                FocusButton("取消下载", Modifier.fillMaxWidth()) { updater.cancelTransfer() }
             if (state.step == Step.Ready) {
                 FocusButton("稍后安装", Modifier.fillMaxWidth()) { dismiss {} }
             }

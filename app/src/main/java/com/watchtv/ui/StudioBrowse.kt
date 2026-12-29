@@ -120,6 +120,7 @@ private fun SearchContentBody(state: AppState, onSearch: (String, String) -> Uni
                     }
                 }
                 if (state.busy) item { LocalLoading("正在检索…") }
+                else if (state.pageError != null) item { PageRetry(onMore) }
                 if (!state.busy && state.page.movies.isEmpty()) item { PageEmptyState("search", "未检索到相关内容", "换个关键词试试", Modifier.fillParentMaxHeight()) }
             }
         }
@@ -203,8 +204,8 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
             previousQuery = query
         }
     }
-    LaunchedEffect(grid, previousQuery, state.server, state.category, state.filters, state.autoLoad, state.page.current, state.page.pageCount, state.busy, state.error, state.page.movies.size, pageActive) {
-        if (!pageActive || !state.autoLoad || state.busy || state.error != null ||
+    LaunchedEffect(grid, previousQuery, state.server, state.category, state.filters, state.autoLoad, state.page.current, state.page.pageCount, state.busy, state.error, state.pageError, state.page.movies.size, pageActive) {
+        if (!pageActive || !state.autoLoad || state.busy || state.pageError != null || state.error != null ||
             state.page.movies.isEmpty() || state.page.current >= state.page.pageCount) return@LaunchedEffect
         val key = "$query|${state.page.current}"
         snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }.collect { last ->
@@ -278,6 +279,7 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
                 onClick = { onMovie(movie) })
         }
         if (state.busy) item(span = { GridItemSpan(maxLineSpan) }) { LocalLoading("正在准备影片…") }
+        else if (state.pageError != null) item(span = { GridItemSpan(maxLineSpan) }) { PageRetry(onMore) }
         if (!state.busy && state.page.movies.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { PageEmptyState("library", "暂无影片", state.categoryError ?: "试试其他分类或筛选条件") { FocusButton("重试", onClick = onRetry) } }
     }
 }
@@ -389,6 +391,7 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
                     val update = updater?.state?.collectAsState()?.value
                     val updateLabel = when (update?.step) {
                         com.watchtv.data.Step.Checking -> "检查中…"
+                        com.watchtv.data.Step.Paused -> "已暂停 ${update.progress}%"
                         com.watchtv.data.Step.Downloading -> "${update.progress}%"
                         com.watchtv.data.Step.Ready, com.watchtv.data.Step.Permission -> "新版本已就绪"
                         com.watchtv.data.Step.Available -> "新版 ${update.release?.version}"
@@ -641,17 +644,26 @@ private fun AutoPageOnEnd(state: AppState, signature: String, onMore: () -> Unit
     var armed by remember(signature) { mutableStateOf(true) }
     val more by rememberUpdatedState(onMore)
     val viewport by rememberUpdatedState(visibleItems)
-    LaunchedEffect(signature, state.autoLoad, state.busy, state.error, state.page.current, state.page.pageCount, state.page.movies.size) {
+    val active = LocalPageActive.current
+    LaunchedEffect(signature, active, state.pageError, state.autoLoad, state.busy, state.error, state.page.current, state.page.pageCount, state.page.movies.size) {
+        if (!active) return@LaunchedEffect
         snapshotFlow { viewport() }.collect { (last, total) ->
             val near = total > 0 && last >= total - 2
             if (!near) armed = true
-            if (near && armed && state.autoLoad && !state.busy && state.error == null && state.page.movies.isNotEmpty() &&
+            if (near && armed && state.pageError == null && state.autoLoad && !state.busy && state.error == null && state.page.movies.isNotEmpty() &&
                 state.page.current < state.page.pageCount && requested != state.page.current) {
                 requested = state.page.current
                 if (rearmAfterLeavingEdge) armed = false
                 more()
             }
         }
+    }
+}
+
+@Composable
+internal fun PageRetry(retry: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.Center) {
+        FocusButton("下一页加载失败，点击重试", compact = true, onClick = retry)
     }
 }
 

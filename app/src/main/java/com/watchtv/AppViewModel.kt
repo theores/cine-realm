@@ -47,6 +47,7 @@ data class AppState(
     val category: String = "",
     val filters: Map<String, String> = emptyMap(),
     val page: MoviePage = MoviePage(),
+    val pageError: String? = null,
     val searchSession: Int = 0,
     val keyword: String = "",
     val source: String = "",
@@ -101,6 +102,14 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
     val incomingSyncLink = mutableSyncLink.asStateFlow()
     private val liveFailover = LiveLineFailover()
     private var api: EcoHubApi? = null
+    private val browsing = BrowseSessions()
+    private var homeRefresh: Job? = null
+    private val cacheRevision = java.util.concurrent.atomic.AtomicLong()
+    private val homeWrites = kotlinx.coroutines.sync.Mutex()
+    private suspend fun saveHomepage(scope: String, home: Home, revision: Long) =
+        withContext(Dispatchers.IO) {
+            homeWrites.withLock { if (revision == cacheRevision.get()) store.saveHome(scope, home) }
+        }
     private var job: Job? = null
     private var startupJob: Job? = null
     private var startupGeneration = 0
@@ -237,6 +246,9 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
     }
 
     private fun activate(connected: EcoHubApi?, account: ViewerApi?) {
+        homeRefresh?.cancel()
+        browsing.clear()
+        vodAttempts.clear()
         pendingProgress?.cancel()
         flushProgress = null
         blockedMovie = null
@@ -515,6 +527,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
             homeReady.complete(Unit)
         } else if (!stayInSetup) mutable.value = local.copy(busy = true)
         val requestedHomeGeneration = homeGeneration
+        val cacheToken = cacheRevision.get()
         val bootstrap = viewModelScope.launch {
             if (validateInBackground) launch validate@{
                 try {
@@ -542,7 +555,18 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
             try {
                 val catalog = StartupCoordinator(
                     checkSite = current::checkSite,
-                    loadHome = current::home,
+                    loadHome = {
+                        // A saved manual source can open as soon as checkSite succeeds.
+                        if (checkConnection && cached != null && !homeReady.isCompleted) {
+                            withContext(Dispatchers.Main.immediate) {
+                                if (generation != startupGeneration || api !== current) throw CancellationException()
+                                onReady()
+                                mutable.value = ready.copy(loadingHome = true, announcement = unreadAnnouncement(current))
+                                homeReady.complete(Unit)
+                            }
+                        }
+                        current.home()
+                    },
                     loadCategories = current::categories,
                     loadKeywords = current::hotKeywords,
                     warmImages = { PosterRepository.warm(getApplication(), it) },
@@ -560,9 +584,9 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                         }
                     }
                     if (accepted) {
-                        withContext(Dispatchers.IO) { if (requestedHomeGeneration == homeGeneration) store.saveHome(current.config.scope, home) }
+                        if (requestedHomeGeneration == homeGeneration) saveHomepage(current.config.scope, home, cacheToken)
                         withContext(Dispatchers.Main.immediate) {
-                            if (generation == startupGeneration && requestedHomeGeneration == homeGeneration) enrichFeaturedCounts(current, home)
+                            if (generation == startupGeneration && requestedHomeGeneration == homeGeneration && cacheToken == cacheRevision.get()) enrichFeaturedCounts(current, home)
                         }
                     }
                 }) { stage -> mutable.update { if (generation == startupGeneration && it.screen == Screen.STARTUP) it.copy(startupStage = stage) else it } }
@@ -621,7 +645,11 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         }
     }
     fun retry() {
-        if (state.value.screen == Screen.LIBRARY) retryLibrary() else retry?.invoke()
+        when {
+            state.value.pageError != null && state.value.screen in listOf(Screen.LIBRARY, Screen.SEARCH) -> nextPage()
+            state.value.screen == Screen.LIBRARY -> retryLibrary()
+            else -> retry?.invoke()
+        }
     }
 
     fun retryLibrary() {
@@ -691,19 +719,18 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
             mutable.update { it.copy(categories = categories, categoryError = null, category = id, filters = filters, page = page) }
         }
     }
-    private fun resetSearch() {
-        mutable.update { it.copy(keyword = "", source = "", page = MoviePage(), searchSession = it.searchSession + 1, busy = false, error = null) }
-    }
     fun navigate(screen: Screen) = navigateTo(screen, true)
     private fun navigateTo(screen: Screen, recordReturn: Boolean) {
         val from = state.value.screen
         if (from == Screen.DETAIL || from == Screen.PLAYER) flushPlayback()
         if (screen == Screen.MINE || screen == Screen.HISTORY) refreshAccount()
-        if (recordReturn && screen != from && screen in listOf(Screen.HOME, Screen.LIBRARY, Screen.LIVE, Screen.MINE, Screen.SEARCH, Screen.HISTORY)) {
+        val tab = screen in listOf(Screen.HOME, Screen.LIBRARY, Screen.LIVE, Screen.MINE, Screen.SEARCH, Screen.HISTORY)
+        val changingTab = screen != from && tab && (recordReturn || from == Screen.SEARCH || from == Screen.HISTORY || from == Screen.LIBRARY)
+        if (changingTab) {
             job?.cancel()
-            resetSearch()
+            browsing.save(state.value)
         }
-        if (recordReturn && screen == from && screen in listOf(Screen.HOME, Screen.LIBRARY, Screen.LIVE, Screen.MINE, Screen.SEARCH, Screen.HISTORY)) {
+        if (recordReturn && screen == from && tab) {
             requestPageTop()
             return
         }
@@ -714,15 +741,17 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         }
         if (screen !in listOf(Screen.DETAIL, Screen.PLAYER)) stopLineProbe()
         job?.cancel()
-        mutable.update { it.copy(screen = screen, busy = false, error = null, restoringNavigation = !recordReturn,
-            pageEntries = if (recordReturn && screen != from) it.pageEntries + (pageKey(screen) to ((it.pageEntries[pageKey(screen)] ?: 0) + 1)) else it.pageEntries,
+        mutable.update { old ->
+            val it = if (changingTab) browsing.restore(old, screen) else old
+            it.copy(screen = screen, busy = false, error = null, restoringNavigation = !recordReturn,
+            pageEntries = if (recordReturn && screen != from && (!tab || pageKey(screen) !in it.pageEntries && screen != Screen.HOME)) it.pageEntries + (pageKey(screen) to ((it.pageEntries[pageKey(screen)] ?: 0) + 1)) else it.pageEntries,
             backNavigationId = it.backNavigationId + if (recordReturn) 0 else 1,
             detailPlaybackRequested = it.detailPlaybackRequested && screen in listOf(Screen.DETAIL, Screen.PLAYER),
             livePlayback = if (screen in listOf(Screen.LIVE, Screen.LIVE_PLAYER)) it.livePlayback else null) }
         when (screen) {
-            Screen.LIBRARY -> if (recordReturn) {
-                val id = state.value.categories.firstOrNull()?.id.orEmpty()
-                if (id.isNotEmpty()) category(id)
+            Screen.LIBRARY -> if (changingTab && state.value.page.movies.isEmpty()) {
+                val id = state.value.category.ifBlank { state.value.categories.firstOrNull()?.id.orEmpty() }
+                if (id.isNotEmpty()) category(id, state.value.filters)
                 else reloadCategories()
             }
             Screen.SEARCH -> Unit
@@ -764,14 +793,25 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         refreshAccount()
         val current = api ?: return
         featuredJob?.cancel()
-        homeGeneration++
-        mutable.update { it.copy(loadingHome = false, homeError = null) }
-        retry = ::refreshHome
-        work {
-            val home = current.home()
-            withContext(Dispatchers.IO) { store.saveHome(current.config.scope, home) }
-            mutable.update { it.copy(home = home) }
-            enrichFeaturedCounts(current, home)
+        val generation = ++homeGeneration
+        val token = cacheRevision.get()
+        homeRefresh?.cancel()
+        mutable.update { it.copy(loadingHome = true, homeError = null) }
+        homeRefresh = viewModelScope.launch {
+            val home = try {
+                withTimeoutOrNull(20_000) { current.home() } ?: throw java.io.IOException("首页加载超时")
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (generation == homeGeneration && current === api) {
+                    if (e is ApiException && e.status == 401) signOut(true)
+                    else mutable.update { it.copy(loadingHome = false, homeError = e.message ?: "首页加载失败") }
+                }
+                return@launch
+            }
+            if (current !== api || generation != homeGeneration) return@launch
+            mutable.update { it.copy(home = home, loadingHome = false) }
+            saveHomepage(current.config.scope, home, token)
+            if (token == cacheRevision.get() && generation == homeGeneration) enrichFeaturedCounts(current, home)
             viewModelScope.launch {
                 try {
                     val checked = withTimeoutOrNull(3_000) { current.checkSite(); true } == true
@@ -784,6 +824,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
     private fun enrichFeaturedCounts(current: EcoHubApi, home: Home) {
         featuredJob?.cancel()
         val generation = ++homeGeneration
+        val cacheToken = cacheRevision.get()
         val candidates = home.banners.ifEmpty { home.shelves.firstOrNull()?.movies.orEmpty() }.filter {
             it.episodeCount == null && episodeCountFromRemark(it.remarks) == null &&
                 (it.category.contains("综艺") || Regex("\\d{8}期").containsMatchIn(it.remarks))
@@ -809,7 +850,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
             val updated = state.value.home.let { it.copy(banners = it.banners.map(::enriched),
                 shelves = it.shelves.map { shelf -> shelf.copy(movies = shelf.movies.map(::enriched)) }) }
             mutable.update { it.copy(home = updated) }
-            withContext(Dispatchers.IO) { store.saveHome(current.config.scope, updated) }
+            saveHomepage(current.config.scope, updated, cacheToken)
         }
     }
     fun requestPageTop() {
@@ -820,16 +861,17 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
     }
     fun category(id: String, filters: Map<String, String> = emptyMap(), forceReload: Boolean = false) {
         val current = api ?: return
+        if (state.value.screen != Screen.LIBRARY) browsing.save(state.value)
         val selected = filters.toMap()
         retry = { category(id, selected, forceReload = true) }
         val entry = libraryCache[id to selected]
         val cached = entry?.takeIf { !forceReload && android.os.SystemClock.elapsedRealtime() - it.savedAt < 120_000 }?.page
         if (cached != null) {
             job?.cancel()
-            mutable.update { it.copy(screen = Screen.LIBRARY, category = id, filters = selected, page = cached, busy = false, error = null) }
+            mutable.update { it.copy(screen = Screen.LIBRARY, category = id, filters = selected, pageError = null, page = cached, busy = false, error = null) }
             return
         }
-        mutable.update { it.copy(screen = Screen.LIBRARY, category = id, filters = selected, page = entry?.page ?: MoviePage()) }
+        mutable.update { it.copy(screen = Screen.LIBRARY, category = id, filters = selected, pageError = null, page = entry?.page ?: MoviePage()) }
         work {
             val result = current.filter(id, filters = selected)
             cacheLibrary(id, selected, result)
@@ -842,7 +884,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         if (state.value.screen != Screen.SEARCH) return
         if (keyword.isBlank()) {
             job?.cancel()
-            mutable.update { it.copy(keyword = "", source = "", page = MoviePage(), busy = false, error = null) }
+            mutable.update { it.copy(keyword = "", source = "", pageError = null, page = MoviePage(), busy = false, error = null) }
         } else search(keyword, source, rememberHistory = false)
     }
 
@@ -850,8 +892,9 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         val clean = keyword.trim()
         if (clean.isEmpty()) return
         val current = api ?: return
+        if (state.value.screen == Screen.LIBRARY) browsing.save(state.value)
         if (rememberHistory) store.rememberSearch(current.config.scope, clean)
-        mutable.update { it.copy(screen = Screen.SEARCH, keyword = clean, source = source,
+        mutable.update { it.copy(screen = Screen.SEARCH, pageError = null, keyword = clean, source = source,
             page = MoviePage(sources = if (it.keyword == clean) it.page.sources else emptyList()),
             searches = if (rememberHistory) store.searchHistory(current.config.scope) else it.searches) }
         retry = { search(clean, source, rememberHistory) }
@@ -861,10 +904,17 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         val s = state.value
         if (s.busy || s.error != null || s.screen !in listOf(Screen.SEARCH, Screen.LIBRARY) || s.page.current >= s.page.pageCount) return
         val current = api ?: return
-        retry = { mutable.update { it.copy(error = null) }; nextPage() }
+        mutable.update { it.copy(pageError = null) }
         work {
-            val next = if (s.screen == Screen.SEARCH) current.search(s.keyword, s.page.current + 1, s.source)
+            val next = try {
+                if (s.screen == Screen.SEARCH) current.search(s.keyword, s.page.current + 1, s.source)
                 else current.filter(s.category, s.page.current + 1, s.filters)
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (e is ApiException && e.status == 401) throw e
+                mutable.update { it.copy(pageError = e.message ?: "加载下一页失败") }
+                return@work
+            }
             val merged = next.copy(movies = (s.page.movies + next.movies).distinctBy(Movie::id),
                 sources = next.sources.ifEmpty { s.page.sources }, filters = next.filters.ifEmpty { s.page.filters })
             if (s.screen == Screen.LIBRARY) cacheLibrary(s.category, s.filters, merged)
@@ -878,6 +928,8 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         danmakuJob?.cancel()
         stopLineProbe()
         danmakuKey = ""
+        vodAttempts.clear()
+        browsing.save(state.value)
         if (state.value.screen != Screen.DETAIL && state.value.screen != Screen.PLAYER) detailReturn = state.value.screen
         val current = api ?: return
         val account = cloud
@@ -995,20 +1047,13 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         return next.copy(lines = stablePlayLines(info.lines, next.lines), movie = info.movie)
     }
 
-    private val failedVodLines = mutableSetOf<String>()
-    private var vodFailureEpisode: Pair<String, Int>? = null
-
-    fun onVodPlaybackReady() { failedVodLines.clear() }
+    private val vodAttempts = VodAttempts()
+    fun onVodStable(info: PlayInfo) { if (state.value.detail == info) vodAttempts.clear() }
 
     fun onVodPlaybackFailure(info: PlayInfo, snapshot: PlaybackSnapshot) {
         if (!state.value.vodAutoSwitch || state.value.detail != info || state.value.busy ||
             state.value.screen !in listOf(Screen.DETAIL, Screen.PLAYER)) return
-        val episode = info.movie.id to info.episode
-        if (episode != vodFailureEpisode) {
-            failedVodLines.clear()
-            vodFailureEpisode = episode
-        }
-        failedVodLines += info.lineId
+        vodAttempts.failed(info)
         play(episode = info.episode, startPlayback = true, snapshot = snapshot, autoFailover = true)
     }
 
@@ -1019,12 +1064,12 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
 
     fun setVodAutoSwitch(value: Boolean) {
         store.vodAutoSwitch = value
-        failedVodLines.clear()
+        vodAttempts.clear()
         mutable.update { it.copy(vodAutoSwitch = value) }
     }
 
     fun play(line: String? = null, episode: Int? = null, startPlayback: Boolean = false, snapshot: PlaybackSnapshot? = null, autoFailover: Boolean = false) {
-        if (!autoFailover) failedVodLines.clear()
+        if (!autoFailover) vodAttempts.clear()
         val s = state.value
         val info = s.detail ?: return
         if (episode != null && episode != info.episode) stopLineProbe()
@@ -1044,7 +1089,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
             val resolved = if (!autoFailover) current.play(info.movie.id, lineId, index) else {
                 var candidate: PlayInfo? = null
                 for (source in info.lines) {
-                    if (source.episodes.getOrNull(index) == null || !failedVodLines.add(source.id)) continue
+                    if (source.episodes.getOrNull(index) == null || !vodAttempts.claim(source.id)) continue
                     try {
                         candidate = current.play(info.movie.id, source.id, index).takeIf { it.url.isNotBlank() }
                         if (candidate != null) break
@@ -1103,14 +1148,14 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
 
     suspend fun clearPosterCache() {
         featuredJob?.cancel()
-        homeGeneration++
+        cacheRevision.incrementAndGet()
         viewModelScope.async {
             try {
                 val bytes = withContext(Dispatchers.IO) {
                     val loader = PosterRepository.get(getApplication())
                     loader.memoryCache?.clear()
                     loader.diskCache?.clear()
-                    store.clearHomeCache()
+                    homeWrites.withLock { store.clearHomeCache() }
                     siteCache.clear()
                     cacheSizeBytes()
                 }

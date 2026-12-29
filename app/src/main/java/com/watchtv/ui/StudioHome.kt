@@ -195,6 +195,14 @@ fun StudioHomeContent(state: AppState, wide: Boolean, onMovie: (Movie) -> Unit, 
                     }
                 }
             }
+            if (state.loadingHome && featured.isEmpty() && navigation.none { it.movies.isNotEmpty() }) item("pending-home") {
+                var delayed by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { kotlinx.coroutines.delay(1800); delayed = true }
+                Column(Modifier.fillParentMaxWidth().padding(vertical = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(if (delayed) "连接较慢，仍在获取推荐" else "正在获取推荐…", color = Muted, fontSize = 14.sp)
+                    if (delayed) FocusButton("重新加载", compact = true, onClick = onRefresh)
+                }
+            }
             if (state.homeError != null) item {
                 Box(Modifier.fillParentMaxWidth().fillParentMaxHeight(.68f), contentAlignment = Alignment.Center) {
                     StatusPanel("首页暂时无法加载", state.homeError.orEmpty(), "重试", onRefresh)
@@ -203,7 +211,7 @@ fun StudioHomeContent(state: AppState, wide: Boolean, onMovie: (Movie) -> Unit, 
             else if (!state.loadingHome && featured.isEmpty() && state.home.shelves.none { it.movies.isNotEmpty() } && !state.busy) item { PageEmptyState("home", "这里还没有影片", "暂无推荐内容", Modifier.fillParentMaxHeight(if (wide) 1f else .8f)) { FocusButton("刷新", onClick = onRefresh) } }
         }
     } }
-    if (wide) body() else PullToRefreshBox(isRefreshing = state.busy, onRefresh = onRefresh) { body() }
+    if (wide) body() else PullToRefreshBox(isRefreshing = state.loadingHome && (featured.isNotEmpty() || navigation.isNotEmpty()), onRefresh = onRefresh) { body() }
 }
 
 @Composable

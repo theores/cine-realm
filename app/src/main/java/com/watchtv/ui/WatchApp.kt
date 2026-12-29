@@ -116,6 +116,7 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
             LocalPosterSite provides (model.boundOrigin ?: state.server),
             androidx.compose.foundation.LocalIndication provides (if (state.interactionEffects) indication else NoPressIndication),
             androidx.compose.material3.LocalRippleConfiguration provides ripple.takeIf { state.interactionEffects },
+            LocalReduceEffects provides ((activity as? com.watchtv.MainActivity)?.reduceEffects?.value == true),
             LocalLimitedRendering provides remember(activity) { activity?.limitedRendering() == true },
             LocalTvMode provides isTv, LocalWideMode provides wide, LocalRemoteControls provides remote,
                     LocalStudioScale provides if (wide) maxWidth.value / 1920f else .5f, LocalPageAnimations provides pageAnimations,
@@ -144,7 +145,13 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
             LaunchedEffect(session, session?.error, session?.ready, state.vodAutoSwitch) {
                 if (session != null) {
                     if (session.error != null) model.onVodPlaybackFailure(session.info, session.snapshot())
-                    else if (session.ready) model.onVodPlaybackReady()
+
+                }
+            }
+            LaunchedEffect(session, session?.rendering) {
+                if (session?.rendering == true) {
+                    kotlinx.coroutines.delay(30_000)
+                    if (session.rendering && session.error == null) model.onVodStable(session.info)
                 }
             }
             LaunchedEffect(state.screen, state.detail, session?.danmakuEnabled, castState.active) {

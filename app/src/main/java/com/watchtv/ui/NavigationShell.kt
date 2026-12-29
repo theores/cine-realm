@@ -105,7 +105,7 @@ fun MobileShell(screen: Screen, onNavigate: (Screen) -> Unit, onSearch: () -> Un
         if (LocalInteractionEffects.current) androidx.compose.animation.core.spring(dampingRatio = .81f, stiffness = 430f)
         else androidx.compose.animation.core.snap(), label = "compactBar")
     Box(Modifier.fillMaxSize()) {
-        val blur = !LocalLimitedRendering.current && android.os.Build.VERSION.SDK_INT >= 31 && androidx.compose.ui.platform.LocalView.current.isHardwareAccelerated
+        val blur = !LocalLimitedRendering.current && !LocalReduceEffects.current && android.os.Build.VERSION.SDK_INT >= 31 && androidx.compose.ui.platform.LocalView.current.isHardwareAccelerated
         val scene = if (blur) rememberGraphicsLayer() else null
         Box(Modifier.fillMaxSize().then(if (scene == null) Modifier else Modifier.drawWithContent {
             val page = this

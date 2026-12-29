@@ -40,7 +40,7 @@ class StudioInteractionTest {
         assertTrue(model.state.value.restoringNavigation)
         model.navigate(Screen.HISTORY)
         model.navigate(Screen.MINE)
-        assertNotEquals(original, model.state.value.pageEntries[Screen.MINE.name])
+        assertEquals(original, model.state.value.pageEntries[Screen.MINE.name])
         assertFalse(model.state.value.restoringNavigation)
     }
 

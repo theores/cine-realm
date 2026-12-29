@@ -1,5 +1,7 @@
 package com.watchtv.ui
 
+import kotlinx.coroutines.launch
+
 import android.content.Context
 import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.Box
@@ -311,7 +313,7 @@ https://media.example/backup.m3u8""")
             compose.runOnIdle { assertEquals(2, probes); assertEquals("old", model.state.value.detail!!.lineId); owner.clear() }
         }
     }
-    @Test fun searchRestoresResultsFromDetailButResetsWhenReenteredFromHome() {
+    @Test fun searchRestoresResultsFromDetailAndHome() {
         MockWebServer().use { server ->
             fixture(server)
             val app = RuntimeEnvironment.getApplication()
@@ -332,7 +334,8 @@ https://media.example/backup.m3u8""")
                 assertTrue(model.state.value.page.movies.isNotEmpty())
                 assertTrue(model.state.value.searches.contains("测试影片"))
                 model.navigate(Screen.HOME); model.navigate(Screen.SEARCH)
-                assertEquals("", model.state.value.keyword)
+                assertEquals("测试影片", model.state.value.keyword)
+                assertTrue(model.state.value.page.movies.isNotEmpty())
                 owner.clear()
             }
         }
@@ -407,6 +410,33 @@ https://media.example/backup.m3u8""")
         assertEquals(1, store.favorites("a").size)
         store.saveHome("oversized", Home(listOf(movie.copy(description = "x".repeat(2 * 1024 * 1024)))), now)
         assertNull(store.cachedHome("oversized", now))
+    }
+    @Test fun clearingCacheDuringFirstLoadDoesNotLoseHomeOrWriteBackStaleData() {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        MockWebServer().use { server ->
+            fixture(server, homeGate = gate, variety = true)
+            val app = RuntimeEnvironment.getApplication()
+            app.getSharedPreferences("watchtv", Context.MODE_PRIVATE).edit().clear().commit()
+            val local = LocalStore(app)
+            val config = ServerConfig.parse(server.url("/").toString())
+            local.saveConfig(config)
+            lateinit var model: AppViewModel
+            lateinit var task: kotlinx.coroutines.Job
+            lateinit var scope: kotlinx.coroutines.CoroutineScope
+            val owner = ViewModelStore()
+            compose.setContent { scope = androidx.compose.runtime.rememberCoroutineScope() }
+            try {
+                compose.runOnIdle { model = AppViewModel(app, false).apply { startSaved() }; owner.put("home", model) }
+                compose.waitUntil(10000) { compose.waitForIdle(); model.state.value.screen == Screen.HOME }
+                compose.runOnIdle { task = scope.launch { model.clearPosterCache() } }
+                compose.waitUntil(10000) { compose.waitForIdle(); task.isCompleted }
+                assertTrue(model.state.value.loadingHome)
+                gate.countDown()
+                compose.waitUntil(10000) { compose.waitForIdle(); !model.state.value.loadingHome }
+                assertEquals("film", model.state.value.home.banners.single().id)
+                assertNull(local.cachedHome(config.scope))
+            } finally { gate.countDown(); compose.runOnIdle { owner.clear() } }
+        }
     }
     @Test fun cachedHomeAppearsBeforeNetworkAndFreshDataReplacesEverythingWithoutLeavingHistory() {
         val gate = java.util.concurrent.CountDownLatch(1)
