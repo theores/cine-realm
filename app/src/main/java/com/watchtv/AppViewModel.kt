@@ -831,7 +831,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         if (screen !in listOf(Screen.DETAIL, Screen.PLAYER)) stopLineProbe()
         job?.cancel()
         mutable.update { old ->
-            val it = if (changingTab) browsing.restore(old, screen) else old
+            val it = if (changingTab) browsing.restore(old, screen, newTab = recordReturn) else old
             it.copy(screen = screen, busy = false, error = null, restoringNavigation = !recordReturn,
             loadingHome = it.loadingHome || (awaitingCatalog && screen == Screen.HOME),
             pageEntries = if (recordReturn && screen != from) it.nextPageEntries(screen) else it.pageEntries,

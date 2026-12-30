@@ -16,12 +16,17 @@ internal class BrowseSessions {
         }
         entries[s.screen] = Entry(s.page, s.keyword, s.source, s.category, s.filters, s.pageError)
     }
-    fun restore(s: AppState, destination: Screen): AppState {
-        val entry = entries[destination]
+    fun restore(s: AppState, destination: Screen, newTab: Boolean): AppState {
         val library = destination == Screen.LIBRARY
+        val reset = library && newTab
+        val first = s.categories.firstOrNull()?.id.orEmpty()
+        // A page belongs to its query. Never show filtered results under default controls.
+        val entry = entries[destination]?.takeUnless {
+            reset && (it.category != first || it.filters.isNotEmpty() || it.pageError != null)
+        }
         val search = destination == Screen.SEARCH
         return s.copy(page = entry?.page ?: MoviePage(), pageError = entry?.pageError,
-            category = if (library) entry?.category ?: s.category else s.category,
+            category = if (reset) first else if (library) entry?.category ?: s.category else s.category,
             filters = if (library) entry?.filters.orEmpty() else s.filters,
             keyword = if (search) entry?.keyword.orEmpty() else "",
             source = if (search) entry?.source.orEmpty() else "",

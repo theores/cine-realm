@@ -254,6 +254,18 @@ class DesignSnapshotTest {
             TvShell(state, {}, {}, remoteControls = false) { HomeFeed(state, true, {}, {}, {}) }
         }
     }
+    @Test fun tabletSeries() = widePreview(true)
+    @Test fun tabletMovie() = widePreview(false)
+
+    private fun widePreview(series: Boolean) = capture(if (series) "wide-series" else "wide-movie", true, width = 1100, height = 500) {
+        val film = Movie("featured", if (series) "此刻的生活" else "七犬特攻·沙漠惊天",
+            category = if (series) "国产剧" else "喜剧片", episodeCount = if (series) 30 else null,
+            year = "2026", description = "这是一段轮播简介，用于对比集数标签显示和隐藏时各行的位置。", director = "导演甲", actor = "演员乙")
+        val preview = state.copy(home = state.home.copy(banners = listOf(film) + movies.take(5)))
+        CompositionLocalProvider(LocalTvMode provides false, LocalStudioScale provides .6f) {
+            TvShell(preview, {}, {}, remoteControls = false) { HomeFeed(preview, true, {}, {}, {}) }
+        }
+    }
     @Test fun mobileProfile() = capture("mobile-profile", false) {
         MobileShell(Screen.MINE, {}, {}) { StudioProfileContent(state.copy(viewer=member, favorites = movies.take(4)), {}, {}, {}, onAccount = {}, signOut = {}) }
     }

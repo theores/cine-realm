@@ -231,6 +231,25 @@ class RevisionInteractionTest {
         compose.runOnIdle { error.value = "连接超时" }
         compose.onNodeWithText("重新加载").assertIsDisplayed()
     }
+    @Test fun tabletHeroKeepsRowsFixedAcrossSeriesAndMovies() {
+        var film by mutableStateOf(Movie("hero", "此刻的生活", category = "国产剧", episodeCount = 30, description = "剧情"))
+        compose.setContent { WatchTheme { CompositionLocalProvider(LocalWideMode provides true, LocalStudioScale provides .55f) {
+            Box(Modifier.requiredSize(1024.dp, 768.dp)) { StudioHomeContent(AppState(home = Home(banners = listOf(film))), true, {}, {}, {}, {}, {}, {}) }
+        } } }
+        fun positions() = listOf(
+            compose.onNodeWithTag("wide-hero-title").fetchSemanticsNode().boundsInRoot.top,
+            compose.onNodeWithTag("tv-hero-synopsis").fetchSemanticsNode().boundsInRoot.top,
+            compose.onNodeWithText("▶ 立即播放").fetchSemanticsNode().boundsInRoot.top
+        )
+        compose.onNodeWithText("共30集", useUnmergedTree = true).assertExists()
+        val series = positions()
+        compose.runOnIdle { film = Movie("hero", "七犬特攻", category = "喜剧片", description = "剧情", score = "8.1") }
+        compose.onNodeWithText("共30集", useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(series, positions())
+        compose.runOnIdle { film = Movie("hero", "长标题".repeat(10)) }
+        assertEquals(series.last(), compose.onNodeWithText("▶ 立即播放").fetchSemanticsNode().boundsInRoot.top, .1f)
+        assertEquals(series.first(), compose.onNodeWithTag("wide-hero-title").fetchSemanticsNode().boundsInRoot.top, .1f)
+    }
     @Test fun wideHeroKeepsActionsFixedWhenSynopsisAndCreditsChange() {
         var movie by mutableStateOf(Movie("hero-layout", "标题", description = "短简介"))
         compose.setContent { WatchTheme { CompositionLocalProvider(LocalWideMode provides true, LocalStudioScale provides .5f) {

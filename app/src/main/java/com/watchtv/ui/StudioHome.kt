@@ -374,11 +374,7 @@ private fun StudioTvHero(savedIds: Set<String>, featured: List<Movie>, active: B
         selectedIndex = (before + 1).mod(rail.size)
         scope.launch { railState.animateScrollToItem(selectedIndex) }
     }
-    val touchTablet = !television && !remote && viewportHeight >= 600.dp
-    val heroScale = if (touchTablet) minOf(unit * 1.2f, viewportHeight.value / 1040f)
-        else minOf(unit, viewportHeight.value / if (television) 900f else 1000f)
     val backdrop = remember(movie) { HomeBackdrop(movie) { completed[movie.id] = true } }
-    val thumbnailsHeight = (160 * heroScale).dp
     BoxWithConstraints(Modifier.fillMaxWidth().height(viewportHeight).testTag("tv-integrated-hero")
         .pointerInput(rail) {
             var drag = 0f
@@ -389,37 +385,40 @@ private fun StudioTvHero(savedIds: Set<String>, featured: List<Movie>, active: B
                 }
             }) { change, amount -> change.consume(); drag += amount }
         }) {
+        val heroScale = if (!television && !remote) minOf(maxWidth.value / 1440f, maxHeight.value / 900f)
+            else minOf(unit, viewportHeight.value / if (television) 900f else 1000f)
+        val thumbnailsHeight = (160 * heroScale).dp
         HomeBackground(backdrop, Modifier.fillMaxSize())
         val railSpace = LocalRailSpace.current
         Box(Modifier.fillMaxSize().testTag("tv-hero-background-action").semantics { contentDescription = "查看${movie.name}详情" }
             .focusProperties { canFocus = !remote }
             .clickable(role = Role.Button) { onMovie(movie) })
-        val touchWidth = !television && !remote
-        val infoHeight = ((if (movie.description.isBlank() && movie.subTitle.isBlank()) 290 else 410) * heroScale).dp
-        val infoTop = if (touchWidth) 0.dp else ((maxHeight - thumbnailsHeight - infoHeight) / 2).coerceAtLeast((96 * heroScale).dp)
-        val placement = if (touchWidth) Modifier.align(Alignment.CenterStart)
-            .padding(bottom = thumbnailsHeight + (40 * heroScale).dp) else Modifier.align(Alignment.TopStart)
-        Column(placement.padding(start = railSpace + (48 * heroScale).dp, top = infoTop)
-            .fillMaxWidth(if (touchWidth && maxWidth < maxHeight * 1.55f) .78f else .63f)) {
-            if (movie.cardBadge.isNotBlank()) StudioBadge(movie.cardBadge, orange = true, fontSize = (18 * heroScale).toInt().coerceAtLeast(10))
-            Text(movie.name, Modifier.padding(top = (16 * heroScale).dp, bottom = (16 * heroScale).dp),
-                fontSize = (64 * heroScale).sp, lineHeight = (72 * heroScale).sp, fontWeight = FontWeight.Black, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            FlowRow(Modifier.padding(bottom = (16 * heroScale).dp), horizontalArrangement = Arrangement.spacedBy((16 * heroScale).dp),
-                verticalArrangement = Arrangement.spacedBy((8 * heroScale).dp)) {
+        // Anchor to the viewport. A missing badge or a shorter synopsis must not move other rows.
+        Box(Modifier.fillMaxHeight()
+            .padding(start = railSpace + (48 * heroScale).dp)
+            .fillMaxWidth(if (!remote && maxWidth < maxHeight * 1.55f) .78f else .63f)) {
+            fun at(y: Float) = Modifier.offset(y = viewportHeight * (y / 900f))
+            if (movie.cardBadge.isNotBlank()) StudioBadge(movie.cardBadge, at(174f),
+                orange = true, fontSize = (18 * heroScale).toInt().coerceAtLeast(10))
+            val titleSize = if (movie.name.length > 15) 50 else 62
+            Text(movie.name, at(230f).testTag("wide-hero-title").paddingFromBaseline(top = (68 * heroScale).dp),
+                fontSize = (titleSize * heroScale).sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val meta = listOf(movie.year, movie.area, movie.category).filter(String::isNotBlank)
+            Row(at(320f), horizontalArrangement = Arrangement.spacedBy((16 * heroScale).dp),
+                verticalAlignment = Alignment.CenterVertically) {
                 if (movie.score.isNotBlank()) Text("${movie.score}分", color = StudioColors.Gold, fontSize = (26 * heroScale).sp, fontWeight = FontWeight.Bold)
-                listOf(movie.year, movie.area, movie.category).filter(String::isNotBlank).forEach { value ->
-                    Text(value, color = Color.White.copy(alpha = .8f), fontSize = (24 * heroScale).sp)
-                }
+                meta.forEach { value -> Text(value, color = Color.White.copy(alpha = .8f),
+                    fontSize = (24 * heroScale).sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
             val summary = movie.description.ifBlank { movie.subTitle }
             if (summary.isNotBlank()) Text(summary,
-                Modifier.fillMaxWidth().height((84 * heroScale).dp).padding(bottom = (16 * heroScale).dp).testTag("tv-hero-synopsis"), color = Muted, fontSize = (24 * heroScale).sp,
+                at(368f).fillMaxWidth().height((84 * heroScale).dp).padding(bottom = (16 * heroScale).dp).testTag("tv-hero-synopsis"), color = Muted, fontSize = (24 * heroScale).sp,
                 lineHeight = (34 * heroScale).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (summary.isNotBlank() || movie.director.isNotBlank() || movie.actor.isNotBlank()) Text(
+            if (movie.director.isNotBlank() || movie.actor.isNotBlank()) Text(
                 listOf(movie.director.takeIf(String::isNotBlank)?.let { "导演：$it" }.orEmpty(), movie.actor.takeIf(String::isNotBlank)?.let { "主演：$it" }.orEmpty())
-                    .filter(String::isNotBlank).joinToString("  ·  "), Modifier.height((46 * heroScale).dp).padding(bottom = (20 * heroScale).dp),
+                    .filter(String::isNotBlank).joinToString("  ·  "), at(454f).height((46 * heroScale).dp).padding(bottom = (20 * heroScale).dp),
                 color = Color.White.copy(alpha = .74f), fontSize = (22 * heroScale).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(Modifier.onPreviewKeyEvent { event ->
+            Row(at(536f).onPreviewKeyEvent { event ->
                 if (remote && event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) { onTop(); true } else false
             }, horizontalArrangement = Arrangement.spacedBy((20 * heroScale).dp)) {
                 HeroActions(movie, movie.id in savedIds, onPlay, onFavorite, heroScale, onFocus = { onFocused() })

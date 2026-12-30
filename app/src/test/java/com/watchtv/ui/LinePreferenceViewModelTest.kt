@@ -126,6 +126,11 @@ class LinePreferenceViewModelTest {
                 compose.waitUntil(10_000) { compose.runOnIdle { }; !model.state.value.busy && model.state.value.page.movies.isNotEmpty() }
                 assertTrue(filterCalls.get() > before)
                 assertEquals(mapOf("year" to "2026"), model.state.value.filters)
+                val defaultPage = model.state.value.categories.first().id
+                compose.runOnIdle { model.navigate(Screen.MINE); model.navigate(Screen.LIBRARY) }
+                compose.waitUntil(10_000) { compose.runOnIdle { }; !model.state.value.busy && model.state.value.page.movies.isNotEmpty() }
+                assertEquals(defaultPage, model.state.value.category)
+                assertTrue(model.state.value.filters.isEmpty())
                 assertEquals(searches, searchCalls.get())
             } finally { compose.runOnIdle { owner.clear() } }
         }
