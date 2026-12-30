@@ -206,7 +206,7 @@ class PlaybackRevision078Test {
         lateinit var session: PlaybackSession
         val comments = listOf(DanmakuComment(0, "弹幕验证", 0xFFFF0000, 1, true))
         compose.setContent {
-            val current = remember { PlaybackSession(RuntimeEnvironment.getApplication(), film, 1000, false, { _, _ -> }, prepareImmediately = false).apply { position = 1000; controls = false; buffering = false } }
+            val current = remember { PlaybackSession(RuntimeEnvironment.getApplication(), film, 1000, false, { _, _ -> }, prepareImmediately = false).apply { position = 1000; controls = false; buffering = false; danmakuIntroShown = true } }
             session = current
             DisposableEffect(current) { onDispose { current.player.release() } }
             WatchTheme { CompositionLocalProvider(LocalTvMode provides true, LocalWideMode provides true) {
@@ -276,7 +276,7 @@ class PlaybackRevision078Test {
         compose.setContent {
             val current = remember {
                 PlaybackSession(RuntimeEnvironment.getApplication(), film, 3000, false, { _, _ -> }, prepareImmediately = false)
-                    .apply { position = 2500; buffering = false; danmakuDensity = 1f }
+                    .apply { position = 2500; buffering = false; danmakuDensity = 1f; danmakuIntroShown = true }
             }
             session = current
             DisposableEffect(current) { onDispose { current.player.release() } }

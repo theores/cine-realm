@@ -48,24 +48,27 @@ internal fun AccountInput(label: String, text: String, secret: Boolean = false, 
                          keyboard: KeyboardType = KeyboardType.Text, hint: String = "请输入$label", change: (String) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = ControlShape
+    var show by remember { mutableStateOf(false) }
+    val labelWidth = with(androidx.compose.ui.platform.LocalDensity.current) { (if (secret) 64.sp else 32.sp).toDp() } + 16.dp
     BasicTextField(text, { change(it.take(512)) },
         modifier.fillMaxWidth().remoteInputNavigation().onFocusChanged { focused = it.isFocused }
             .sheetSurface(shape, raised = true)
             .then(if (focused) Modifier.border(1.dp, StudioColors.Blue, shape) else Modifier),
         singleLine = true, cursorBrush = SolidColor(StudioColors.Blue),
         textStyle = LocalTextStyle.current.copy(fontSize = 16.sp, color = Color.White),
-        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+        visualTransformation = if (secret && !show) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else keyboard,
             imeAction = ImeAction.Next), decorationBox = { input ->
-            Row(Modifier.heightIn(min = 54.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+            Row(Modifier.heightIn(min = 54.dp).padding(start = 16.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(label, Modifier.widthIn(min = 54.dp).padding(end = 16.dp),
+                Text(label, Modifier.width(labelWidth), maxLines = 1,
                     color = StudioColors.Primary, fontSize = 16.sp)
                 Box(Modifier.weight(1f)) {
                     if (text.isEmpty()) Text(if (keyboard == KeyboardType.Uri) "https://example.com" else hint,
                         color = StudioColors.Secondary, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     input()
                 }
+                if (secret) PasswordEye(show) { show = !show }
             }
         })
 }
@@ -96,6 +99,7 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
     var site by remember { mutableStateOf<ViewerApi?>(null) }
     var guestSite by remember { mutableStateOf<ServerConfig?>(null) }
     var enteringGuest by remember { mutableStateOf(false) }
+    var enteringPair by remember { mutableStateOf(false) }
     var devices by remember { mutableStateOf(emptyList<LoginDevice>()) }
     var chosen by remember { mutableStateOf<LoginDevice?>(null) }
     var message by remember { mutableStateOf(state.syncMessage.takeIf { signingIn }) }
@@ -195,7 +199,7 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
     }
     BackHandler(enabled = busy || (signingIn && !(entry && page == ViewerPage.SITE))) { back() }
     if (signingIn && page == ViewerPage.LOGIN) {
-        SignIn(model, site, exitLogin, resolving, busy, enteringGuest, message, name, password, mode == "unavailable",
+        SignIn(model, site, exitLogin, resolving, busy, enteringGuest, enteringPair, message, name, password, mode == "unavailable",
             { name = it; message = null }, { password = it; message = null }, ::back,
             { name = ""; email = ""; invite = ""; go(ViewerPage.SITE) }, { checkServer() }, { submit() },
             when (mode) { "closed" -> null; "unavailable" -> ({ checkServer() }); else -> ({ go(ViewerPage.REGISTER) }) },
@@ -212,11 +216,19 @@ internal fun AccountPage(state: AppState, model: AppViewModel, initial: String? 
                         else model.connectAccount(guest)
                     }
                 }
-            }) { client -> task {
-                // Poll has already consumed the one-time ticket and set the session cookies.
-                client.completePair()
-                model.connectAccount(client)
-            } }
+            }) { client ->
+                check(!busy)
+                busy = true
+                enteringPair = true
+                message = null
+                try {
+                    client.completePair()
+                    model.connectAccount(client)
+                } finally {
+                    enteringPair = false
+                    busy = false
+                }
+            }
         return
     }
     if (signingIn && page in listOf(ViewerPage.SITE, ViewerPage.REGISTER)) {

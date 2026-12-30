@@ -32,6 +32,36 @@ class ViewerApiTest {
             assertEquals("ecohub_auth_token=approved", server.takeRequest().getHeader("Cookie"))
         }
     }
+    @Test fun scanIsAnonymousAndPairedDeviceWaitsForExplicitApproval() = runBlocking {
+        MockWebServer().use { server ->
+            val site = ServerConfig.parse(server.url("/hub").toString())
+            val phone = ViewerApi(site.copy(viewerId = 41), saved = "ecohub_auth_token=phone; Path=/", base = OkHttpClient())
+            server.ok("{}")
+            phone.scanPair("qr-id")
+            val scan = server.takeRequest()
+            assertEquals("/hub/api/cine-login/scan", scan.path)
+            assertNull(scan.getHeader("Cookie"))
+            assertNull(scan.getHeader("X-EcoHub-Account"))
+            assertEquals("qr-id", JSONObject(scan.body.readUtf8()).getString("id"))
+            val device = server.site()
+            var scans = 0
+            server.ok("""{"approved":false,"scanned":true}""")
+            assertFalse(device.pollPair(JSONObject()) { scans++ })
+            assertEquals(1, scans)
+            assertTrue(device.session().isEmpty())
+            server.takeRequest()
+            server.ok("""{"issued":true}""")
+            assertEquals(true, phone.approvePair("qr-id"))
+            val approval = server.takeRequest()
+            assertEquals("ecohub_auth_token=phone", approval.getHeader("Cookie"))
+            assertTrue(JSONObject(approval.body.readUtf8()).getBoolean("wait"))
+            server.ok("""{"issued":false}""")
+            assertEquals(false, phone.approvePair("qr-id"))
+            server.ok("{}")
+            assertNull(phone.approvePair("older-site"))
+        }
+    }
+
     @Test fun interruptedPairBodyCanStillCompleteWithIssuedCookie() = runBlocking {
         MockWebServer().use { server ->
             val device = server.site()

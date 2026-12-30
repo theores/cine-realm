@@ -28,6 +28,11 @@ data class LiveChannel(val id: String, val name: String, val group: String, val 
 }
 
 object LiveChannelNavigation {
+    fun startup(channels: List<LiveChannel>, lastId: String?): LiveChannel? {
+        fun playable(channel: LiveChannel) = channel.urls.firstOrNull()?.isNotBlank() == true
+        return channels.firstOrNull { it.id == lastId && playable(it) } ?: channels.firstOrNull(::playable)
+    }
+
     fun adjacent(channels: List<LiveChannel>, current: PlayInfo, delta: Int): LiveChannel? {
         val queue = channels.groupBy { it.group }.values.flatten()
         if (queue.size < 2) return null

@@ -106,6 +106,8 @@ private fun TvLoginCode(active: Boolean, refresh: Int, receive: (LanLogin) -> Un
 }
 
 internal class PairLoginState {
+    var scanned by mutableStateOf(false)
+    var finalizing by mutableStateOf(false)
     var link by mutableStateOf("")
     var error by mutableStateOf("")
     var refresh by mutableIntStateOf(0)
@@ -114,13 +116,16 @@ internal class PairLoginState {
 // Own the ticket above both layouts. A lifecycle pause must not replace the QR
 // or cancel the response that consumes a one-use approval.
 @Composable
-internal fun rememberPairLogin(model: AppViewModel, config: ServerConfig?, signedIn: (ViewerApi) -> Unit): PairLoginState {
+internal fun rememberPairLogin(model: AppViewModel, config: ServerConfig?, polling: Boolean = true, signedIn: suspend (ViewerApi) -> Unit): PairLoginState {
     val state = remember(config) { PairLoginState() }
     val deliver by rememberUpdatedState(signedIn)
+    val canPoll by rememberUpdatedState(polling)
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(state, state.refresh) {
         if (config == null) return@LaunchedEffect
         state.link = ""
+        state.scanned = false
+        state.finalizing = false
         state.error = ""
         try {
             val client = model.viewerClient(config)
@@ -132,14 +137,17 @@ internal fun rememberPairLogin(model: AppViewModel, config: ServerConfig?, signe
                 delay(1200)
                 owner.lifecycle.withStarted { }
                 if (android.os.SystemClock.elapsedRealtime() >= deadline) throw ViewerError(410, "二维码已过期，请刷新")
+                if (!canPoll) continue
                 val approved = try {
-                    client.pollPair(ticket).also { failures = 0 }
+                    client.pollPair(ticket) { state.scanned = true }.also { failures = 0 }
                 } catch (e: java.io.IOException) {
                     if ((e is ViewerError && e.status < 500) || ++failures >= 3) throw e
                     continue
                 }
                 if (approved) {
                     ensureActive()
+                    if (!canPoll) throw ViewerError(409, "设备正在登录，请刷新二维码重试")
+                    state.finalizing = true
                     state.link = ""
                     deliver(client)
                     break
@@ -148,7 +156,13 @@ internal fun rememberPairLogin(model: AppViewModel, config: ServerConfig?, signe
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             state.link = ""
-            state.error = if (e is ViewerError) e.message.orEmpty().ifBlank { "请刷新二维码" } else "无法连接，请重试"
+            state.scanned = false
+            state.error = when {
+                e is ViewerError -> e.message.orEmpty().ifBlank { "请刷新二维码" }
+                state.finalizing -> "登录未完成，请刷新二维码"
+                else -> "无法连接，请重试"
+            }
+            state.finalizing = false
         }
     }
     return state
@@ -179,28 +193,66 @@ private fun Modifier.qrPixels(link: String) = this.then(Modifier.drawWithCache {
     }
 })
 
+private enum class CodePhase { UNAVAILABLE, REQUESTING, READY, SCANNED, SIGNING_IN, FAILED }
+
+internal fun PairLoginState.caption(available: Boolean = true): String = when {
+    !available -> "请重新连接后扫码"
+    finalizing -> "正在登录…"
+    error.isNotEmpty() -> error
+    scanned -> "请在手机上确认登录"
+    link.isEmpty() -> "正在获取二维码"
+    else -> "用手机相机或映界扫一扫"
+}
+
 @Composable
-internal fun PairLogin(state: PairLoginState, focus: FocusRequester? = null, account: FocusRequester? = null) {
-    val link = state.link
-    val error = state.error
-    val panel = if (focus == null) Modifier else Modifier.focusRequester(focus)
-        .focusProperties { if (account != null) right = account }
-        .tvRowFocus(RoundedCornerShape(18.dp))
-        .clickable(onClickLabel = "刷新二维码") { state.refresh++ }.padding(10.dp)
-    Column(modifier = panel, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (LocalWideMode.current) Text("扫码登录", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        if (link.isNotEmpty()) {
-            Box(Modifier.weight(1f, fill = false).sizeIn(maxWidth = 220.dp, maxHeight = 220.dp).aspectRatio(1f)
-                .background(Color.White, RoundedCornerShape(12.dp)).padding(5.dp)) {
-                LoginQr(link, "扫码登录")
-            }
-            Text("用映界扫一扫，或用手机相机扫码", color = Color.White, fontSize = 14.sp)
-            Text(if (focus != null) "按确定刷新二维码  ·  向右输入账号" else "在手机上确认登录  ·  2 分钟内有效", color = StudioColors.Secondary, fontSize = 12.sp)
-        } else if (error.isNotEmpty()) {
-            Text(error, color = StudioColors.Secondary)
-            if (focus == null) AccountAction("刷新二维码") { state.refresh++ } else Text("按确定刷新二维码")
-        } else ActivitySpinner()
+internal fun PairPicture(state: PairLoginState, available: Boolean = true) {
+    val phase = when {
+        !available -> CodePhase.UNAVAILABLE
+        state.finalizing -> CodePhase.SIGNING_IN
+        state.error.isNotEmpty() -> CodePhase.FAILED
+        state.scanned -> CodePhase.SCANNED
+        state.link.isNotEmpty() -> CodePhase.READY
+        else -> CodePhase.REQUESTING
     }
+    val ink = Color(0xff126ab4)
+    val target = phase to state.link.takeIf { phase == CodePhase.READY }
+    androidx.compose.animation.Crossfade(target, Modifier.fillMaxSize(),
+        animationSpec = androidx.compose.animation.core.tween(180), label = "pairStatus") { (step, link) ->
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            if (link != null) LoginQr(link, "扫码登录")
+            else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                val completed = step == CodePhase.SCANNED || step == CodePhase.SIGNING_IN
+                val accent = if (completed) Color(0xff087f60) else ink
+                Box(Modifier.size(76.dp).background(accent.copy(.09f), RoundedCornerShape(50)),
+                    contentAlignment = Alignment.Center) {
+                    when (step) {
+                        CodePhase.SCANNED -> NavIcon("phone", accent, Modifier.size(42.dp))
+                        CodePhase.FAILED -> NavIcon("refresh", accent, Modifier.size(36.dp))
+                        CodePhase.UNAVAILABLE -> NavIcon("scan", accent, Modifier.size(40.dp))
+                        else -> ActivitySpinner(Modifier.size(32.dp), accent)
+                    }
+                }
+                val text = when (step) {
+                    CodePhase.SCANNED -> "已扫码"
+                    CodePhase.SIGNING_IN -> "手机已确认"
+                    CodePhase.FAILED -> "刷新二维码"
+                    else -> null
+                }
+                if (text != null) Text(text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = accent)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ColumnScope.PairLogin(state: PairLoginState) {
+    Box(Modifier.weight(1f, fill = false).sizeIn(maxWidth = 220.dp, maxHeight = 220.dp).aspectRatio(1f).background(Color.White, RoundedCornerShape(16.dp))
+        .clickable(enabled = !state.finalizing, onClickLabel = "刷新二维码") { state.refresh++ }.padding(5.dp)) {
+        PairPicture(state)
+    }
+    Text(state.caption(), color = Color.White, fontSize = 15.sp)
+    Text(if (state.finalizing) "" else "点击刷新二维码  ·  2 分钟内有效",
+        color = StudioColors.Secondary, fontSize = 12.sp)
 }
 
 @Composable
@@ -238,6 +290,12 @@ internal fun ScanTv(state: AppState, active: Boolean, model: AppViewModel, back:
         scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setOrientationLocked(true)
             .setCaptureActivity(SyncCaptureActivity::class.java).setBeepEnabled(false).setPrompt(""))
     }
+    LaunchedEffect(pair) {
+        val id = pair ?: return@LaunchedEffect
+        try { model.markPairScanned(id) }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { /* Older sites only support explicit approval. */ }
+    }
     LaunchedEffect(active) { if (active && !started) { started = true; scan() } }
     Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 450.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -249,13 +307,17 @@ internal fun ScanTv(state: AppState, active: Boolean, model: AppViewModel, back:
             if (status.isNotEmpty()) Text(status, color = if (sent) Mint else StudioColors.Orange)
             pair?.let { id ->
                 Text("仅在你本人正在操作的设备上登录。请勿扫描他人发送的二维码。", color = StudioColors.Secondary)
-                AccountAction("确认登录", Modifier.fillMaxWidth(), enabled = !busy) {
+                AccountAction("确认登录", Modifier.fillMaxWidth(), enabled = !busy, loading = busy) {
                     busy = true
                     scope.launch {
                         try {
-                            model.approvePair(id)
-                            sent = true
-                            status = "已确认，请在另一台设备上继续。"
+                            val issued = model.approvePair(id)
+                            sent = issued != false
+                            status = when (issued) {
+                                true -> "设备已收到登录凭证，请在设备上查看登录结果。"
+                                false -> "设备尚未响应，请检查设备网络，刷新二维码后重试。"
+                                null -> "已确认，请在另一台设备上查看登录结果。"
+                            }
                         } catch (e: CancellationException) { throw e }
                         catch (e: Exception) { status = if (e is ViewerError) e.message.orEmpty() else "确认失败，请重新扫码" }
                         finally { pair = null; busy = false }
@@ -265,7 +327,7 @@ internal fun ScanTv(state: AppState, active: Boolean, model: AppViewModel, back:
             ticket?.let { target ->
                 Text("确认是你身边的电视后，输入密码完成授权。", color = StudioColors.Secondary, lineHeight = 22.sp)
                 AccountInput("密码", password, true) { if (!busy) password = it }
-                AccountAction("确认登录电视", Modifier.fillMaxWidth(), enabled = !busy && password.isNotBlank()) {
+                AccountAction("确认登录电视", Modifier.fillMaxWidth(), enabled = !busy && password.isNotBlank(), loading = busy) {
                     busy = true
                     scope.launch {
                         try {
@@ -280,7 +342,7 @@ internal fun ScanTv(state: AppState, active: Boolean, model: AppViewModel, back:
             }
             if (sent) AccountAction("完成", Modifier.fillMaxWidth(), click = back)
             else AccountAction(if (pair != null || ticket != null) "重新扫码" else if (origin != null) "扫描登录二维码" else "扫描电视二维码", Modifier.fillMaxWidth(),
-                enabled = !busy, plain = ticket != null) { scan() }
+                enabled = !busy, plain = ticket != null || pair != null) { scan() }
         }
     }
 }

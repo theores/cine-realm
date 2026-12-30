@@ -65,7 +65,7 @@ data class PlayInfo(
 }
 enum class PlayerClockMode(val label: String, val description: String) {
     CONTROLS("仅随控件显示", "隐藏控件时一并隐藏"),
-    HOURLY("整点提醒 10 秒", "隐藏控件时仅在整点短暂显示"),
+    HOURLY("整点提醒1分钟", "隐藏控件时，每逢整点显示一分钟"),
     ALWAYS("始终显示", "隐藏控件后仍在右上角显示")
 }
 
@@ -73,7 +73,7 @@ fun playerClockVisible(mode: PlayerClockMode, controlsVisible: Boolean, nowMs: L
     if (controlsVisible || mode == PlayerClockMode.ALWAYS) return true
     if (mode != PlayerClockMode.HOURLY) return false
     val local = java.util.Calendar.getInstance().apply { timeInMillis = nowMs }
-    return local.get(java.util.Calendar.MINUTE) == 0 && local.get(java.util.Calendar.SECOND) < 10
+    return local.get(java.util.Calendar.MINUTE) == 0
 }
 
 data class WatchRecord(

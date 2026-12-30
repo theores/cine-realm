@@ -80,7 +80,8 @@ internal class ViewerApi(val config: ServerConfig, saved: String = "", base: OkH
         (viewer?.id ?: config.viewerId).takeIf { it > 0 }?.let { req.header("X-EcoHub-Account", it.toString()) }
         if (method != "GET") req.method(method, upload ?: json.toString().toRequestBody("application/json".toMediaType()))
         val call = client.newCall(req.build())
-        if (path.startsWith("cine-login/") || path.startsWith("live/epg")) call.timeout().timeout(8, java.util.concurrent.TimeUnit.SECONDS)
+        if (path == "account/cine-login") call.timeout().timeout(22, java.util.concurrent.TimeUnit.SECONDS)
+        else if (path.startsWith("cine-login/") || path.startsWith("live/epg")) call.timeout().timeout(8, java.util.concurrent.TimeUnit.SECONDS)
         fun decode(response: Response): Any? = response.use {
             val root = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
             val detail = root?.optJSONObject("data")
@@ -116,10 +117,18 @@ internal class ViewerApi(val config: ServerConfig, saved: String = "", base: OkH
             .put("platform", if (television) "Android TV" else "Android").put("model", deviceModel)
         return request("cine-login/start", "POST", JSONObject().put("clientDevice", device)) as JSONObject
     }
-    suspend fun pollPair(ticket: JSONObject): Boolean {
+    suspend fun scanPair(id: String) {
+        requireLoginTransport()
+        // Never send the viewer session with this optional, public acknowledgement.
+        ViewerApi(ServerConfig.parse(config.origin), base = client)
+            .request("cine-login/scan", "POST", JSONObject().put("id", id))
+    }
+
+    suspend fun pollPair(ticket: JSONObject, onScanned: () -> Unit = {}): Boolean {
         // A response body can be interrupted after OkHttp has received the one-use session cookie.
         val approved = try {
-            (request("cine-login/poll", "POST", ticket) as JSONObject).getBoolean("approved")
+            val result = request("cine-login/poll", "POST", ticket) as JSONObject
+            result.getBoolean("approved").also { if (!it && result.optBoolean("scanned")) onScanned() }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) {
             if (!hasPairSession()) throw e
@@ -140,9 +149,10 @@ internal class ViewerApi(val config: ServerConfig, saved: String = "", base: OkH
             }
         }
     }
-    suspend fun approvePair(id: String) {
+    suspend fun approvePair(id: String): Boolean? {
         requireLoginTransport()
-        request("account/cine-login", "POST", JSONObject().put("id", id))
+        val result = request("account/cine-login", "POST", JSONObject().put("id", id).put("wait", true)) as? JSONObject
+        return result?.opt("issued") as? Boolean
     }
 
     suspend fun registration() = (request("register/config") as JSONObject).getString("registrationMode")

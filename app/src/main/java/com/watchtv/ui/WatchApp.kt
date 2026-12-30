@@ -273,8 +273,7 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
             }
             UpdateDialog(updater, allowDialog = canNotify)
             val castLiveModel: LiveSourceViewModel = liveSourceModel()
-            val siteFeed by model.siteChannels.collectAsStateWithLifecycle()
-            LaunchedEffect(siteFeed) { castLiveModel.bindSite(siteFeed) }
+            BindLiveChannels(model, state, castLiveModel)
             androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
                 model.flushPlayback()
             }
@@ -479,6 +478,16 @@ private fun PageScaffold(state: AppState, model: AppViewModel, first: FocusReque
 }
 
 @Composable
+internal fun BindLiveChannels(model: AppViewModel, state: AppState, live: LiveSourceViewModel) {
+    val site by model.siteChannels.collectAsStateWithLifecycle()
+    val starting = state.screen == Screen.LIVE_PLAYER && state.livePlayback == null
+    LaunchedEffect(site, starting, live) {
+        if (starting) model.finishLiveStartup(site, live.startupChannels(site))
+        else live.bindSite(site)
+    }
+}
+
+@Composable
 private fun AppContent(state: AppState, model: AppViewModel, first: FocusRequester, wide: Boolean, session: PlaybackSession?, liveSession: PlaybackSession?, active: Boolean, onLivePreview: (Boolean) -> Unit) {
     if (state.screen == Screen.STARTUP) {
         StartupScreen(state.error, model::retry, { model.navigate(Screen.SETUP) })
@@ -522,9 +531,17 @@ private fun AppContent(state: AppState, model: AppViewModel, first: FocusRequest
                         PlayerScreen(liveSession.info, 0, false, model::selectLiveLine, { _, _ -> }, model::back,
                             session = liveSession, embedded = true, onFullscreen = { model.playLive(liveSession.info) })
                     }) else null,
-                    playingChannelId = liveSession?.takeIf { it.playing && !it.buffering && it.error == null }?.info?.movie?.id?.removePrefix("live:"))
+                    selectedChannelId = state.livePlayback?.takeIf {
+                        !wide || (liveSession?.playing == true && !liveSession.buffering && liveSession.error == null)
+                    }?.movie?.id?.removePrefix("live:"))
                 Screen.LIVE_SOURCES -> LaunchedEffect(Unit) { model.back() }
-                Screen.LIVE_PLAYER -> state.livePlayback?.takeIf { liveSession != null }?.let { info ->
+                Screen.LIVE_PLAYER -> if (state.livePlayback == null || liveSession == null) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        ActivitySpinner(Modifier.size(30.dp))
+                        CircularBackButton(model::back, Modifier.align(Alignment.TopStart).padding(18.dp))
+                    }
+                } else {
+                    val info = state.livePlayback
                     val liveModel: LiveSourceViewModel = liveSourceModel()
                     val liveState by liveModel.state.collectAsStateWithLifecycle()
                     LiveGuideScope(liveState, liveModel) {

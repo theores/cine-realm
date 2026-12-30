@@ -79,7 +79,7 @@ internal fun DanmakuSettings(preset: DanmakuPreset, change: (DanmakuPreset) -> U
                 }
                 Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("左右调整，每次 1 秒", Modifier.weight(1f), color = Muted, fontSize = 12.sp)
-                    FocusButton("恢复同步", compact = true, onClick = { change(preset.copy(offsetMs = 0)) })
+                    FocusButton("重置同步", compact = true, onClick = { change(preset.copy(offsetMs = 0)) })
                 }
             }
         }

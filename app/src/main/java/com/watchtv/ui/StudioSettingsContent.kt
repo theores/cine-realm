@@ -63,7 +63,7 @@ fun SettingsScreen(state: AppState, model: AppViewModel) {
     StudioSettingsContent(state,
         model::setDetailAutoPlay, model::setAutoNext, model::setAutoPreferLine, model::setPlayerClockMode,
         model::setAudioDecoderMode, model::setLiveAutoSwitch, model::clearPosterCache, model::updatePlayerPreferences, model::setVodAutoSwitch, model::setInteractionEffects,
-        onSignOut = { model.signOut() })
+        onSignOut = { model.signOut() }, onStartInLive = model::setStartInLive)
 }
 
 @Composable
@@ -72,7 +72,8 @@ fun StudioSettingsContent(state: AppState,
     onAutoPreferLine: (Boolean) -> Unit = {},
     onPlayerClockMode: (com.watchtv.data.PlayerClockMode) -> Unit = {},
     onAudioDecoderMode: (com.watchtv.data.AudioDecoderMode) -> Unit = {}, onLiveAutoSwitch: (Boolean) -> Unit = {},
-    onClearCache: suspend () -> Unit = {}, updatePreferences: ((PlayerPreferences) -> PlayerPreferences) -> Unit = {}, onVodAutoSwitch: (Boolean) -> Unit = {}, onInteractionEffects: (Boolean) -> Unit = {}, onSignOut: (() -> Unit)? = null) {
+    onClearCache: suspend () -> Unit = {}, updatePreferences: ((PlayerPreferences) -> PlayerPreferences) -> Unit = {}, onVodAutoSwitch: (Boolean) -> Unit = {}, onInteractionEffects: (Boolean) -> Unit = {}, onSignOut: (() -> Unit)? = null,
+    onStartInLive: (Boolean) -> Unit = {}) {
     val preferences = state.playerPreferences
     var playerOptions by remember { mutableStateOf("") }
     val closeOptions = { playerOptions = "" }
@@ -90,7 +91,8 @@ fun StudioSettingsContent(state: AppState,
             PreferenceSwitch("点播自动切换线路", "当前线路播放失败时尝试其他线路", state.vodAutoSwitch, onVodAutoSwitch)
             PreferenceSwitch("线路并发测速", "按响应速度排序，保留当前播放线路", state.autoPreferLine, onAutoPreferLine)
         } }
-        item { StudioSection("直播换台"); StudioGroup(Modifier.fillMaxWidth()) {
+        item { StudioSection("直播"); StudioGroup(Modifier.fillMaxWidth()) {
+            PreferenceSwitch("启动时全屏直播", "续播上次频道，找不到时播放首个频道", state.startInLive, onStartInLive)
             PreferenceSwitch("直播自动切换线路", "播放失败、超时或无画面时尝试其他线路", state.liveAutoSwitch, onLiveAutoSwitch)
             ApplicationSettingRow("换台方向", preferences.channelDirection.label, divider = false) { playerOptions = "换台方向" }
         } }

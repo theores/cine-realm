@@ -30,6 +30,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,6 +44,55 @@ import androidx.compose.ui.unit.sp
 import com.watchtv.AppState
 import com.watchtv.AppViewModel
 import com.watchtv.data.PosterSize
+
+@Composable
+internal fun DetailSynopsis(description: String, pending: Boolean, expanded: Boolean, toggle: () -> Unit) {
+    val wide = LocalWideMode.current
+    val unit = LocalStudioScale.current
+    val style = androidx.compose.material3.LocalTextStyle.current.copy(
+        color = StudioColors.Secondary, fontSize = if (wide) (25 * unit).sp else 14.sp,
+        lineHeight = if (wide) (34.5f * unit).sp else 19.5.sp)
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = if (wide) (16 * unit).dp else 4.dp)) {
+        val width = constraints.maxWidth
+        val body = if (pending) "" else description.trimEnd()
+        val action = SpanStyle(color = Mint, fontWeight = FontWeight.Medium)
+        val collapsed = remember(measurer, width, style, body) {
+            fun layout(text: AnnotatedString) = measurer.measure(text, style, maxLines = 3, constraints = Constraints(maxWidth = width))
+            val initial = layout(AnnotatedString(body))
+            if (!initial.hasVisualOverflow) null else {
+                // Reserve the actual measured width of the inline tail, including CJK font fallback.
+                fun preview(end: Int) = buildAnnotatedString {
+                    val safe = if (end > 0 && body[end - 1].isHighSurrogate()) end - 1 else end
+                    append(body.take(safe).trimEnd())
+                    append("…\u00a0")
+                    withStyle(action) { append("展开") }
+                }
+                var low = 0
+                var high = initial.getLineEnd(initial.lineCount - 1, visibleEnd = true)
+                while (low < high) {
+                    val middle = (low + high + 1) ushr 1
+                    if (layout(preview(middle)).hasVisualOverflow) high = middle - 1 else low = middle
+                }
+                preview(low)
+            }
+        }
+        val text = when {
+            collapsed == null -> AnnotatedString(body)
+            !expanded -> collapsed
+            else -> buildAnnotatedString {
+                append(body)
+                append("\u00a0")
+                withStyle(action) { append("收起") }
+            }
+        }
+        val click = if (collapsed == null) Modifier else Modifier.tvRowFocus()
+            .clickable(onClickLabel = if (expanded) "收起简介" else "展开简介", onClick = toggle)
+        Text(text, Modifier.fillMaxWidth().testTag("detail-synopsis").then(click)
+            .then(if (wide) Modifier.heightIn(min = (112 * unit).dp) else Modifier),
+            style = style, minLines = if (!wide && pending) 3 else 1, maxLines = if (expanded) Int.MAX_VALUE else 3)
+    }
+}
 
 @Composable
 fun StudioDetailContent(state: AppState, onBack: () -> Unit, onPlay: () -> Unit, onFavorite: () -> Unit,
@@ -105,25 +160,10 @@ fun StudioDetailContent(state: AppState, onBack: () -> Unit, onPlay: () -> Unit,
                 Modifier.padding(top = if (wide) (12 * unit).dp else 4.dp), color = Muted, fontSize = if (wide) (26 * unit).sp else 12.sp, maxLines = 2)
         }
     }
-    var truncated by remember(movie.description) { mutableStateOf(false) }
     val synopsis: @Composable () -> Unit = {
         val pending = state.busy && info.lines.isEmpty()
-        if (pending || movie.description.isNotBlank()) Column {
-            // Keep the outer block stable across font fallback and CJK line metrics.
-            Box(Modifier.fillMaxWidth().padding(top = if (wide) (16 * unit).dp else 4.dp)
-                .testTag("detail-synopsis")
-                .then(if (wide) Modifier.heightIn(min = (112 * unit).dp) else Modifier)) {
-                Text(if (pending) "" else movie.description, Modifier.fillMaxWidth(),
-                    minLines = if (!wide && pending) 3 else 1,
-                    onTextLayout = { if (!expanded) truncated = it.hasVisualOverflow },
-                    color = StudioColors.Secondary, fontSize = if (wide) (25 * unit).sp else 14.sp,
-                    lineHeight = if (wide) (34.5f * unit).sp else 19.5.sp,
-                    maxLines = if (expanded) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
-            }
-            if (!pending && (truncated || expanded)) {
-                Text(if (expanded) "收起简介" else "展开简介", Modifier.tvRowFocus().clickable(role = Role.Button) { expanded = !expanded }
-                    .padding(horizontal = 5.dp, vertical = 8.dp), color = Mint, fontSize = 13.sp)
-            }
+        if (pending || movie.description.isNotBlank()) {
+            DetailSynopsis(movie.description, pending, expanded) { expanded = !expanded }
         }
     }
     val metadata: @Composable () -> Unit = {

@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +23,8 @@ import kotlinx.coroutines.sync.withPermit
 import androidx.compose.runtime.Immutable
 
 enum class Screen { STARTUP, SETUP, HOME, LIBRARY, LIVE, LIVE_SOURCES, LIVE_PLAYER, SEARCH, MINE, HISTORY, PROFILE, PASSWORD, DEVICES, SETTINGS, DETAIL, PLAYER, SYNC }
+
+private val browseScreens = setOf(Screen.HOME, Screen.LIBRARY, Screen.SEARCH)
 
 fun pageKey(screen: Screen): String = screen.name
 
@@ -76,12 +79,13 @@ data class AppState(
     val probingLines: Boolean = false,
     val lineChoiceMessage: String = "",
     val autoLoad: Boolean = true,
-    val playerClockMode: PlayerClockMode = PlayerClockMode.CONTROLS,
+    val playerClockMode: PlayerClockMode = PlayerClockMode.HOURLY,
     val audioDecoderMode: AudioDecoderMode = AudioDecoderMode.AUTO,
     val playerPreferences: PlayerPreferences = PlayerPreferences(),
     val interactionEffects: Boolean = true,
     val vodAutoSwitch: Boolean = false,
     val liveAutoSwitch: Boolean = true,
+    val startInLive: Boolean = false,
     val liveAttemptId: Int = 0,
     val liveSwitchMessage: String = "",
     val backNavigationId: Int = 0,
@@ -121,6 +125,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
     private var job: Job? = null
     private var startupJob: Job? = null
     private var startupGeneration = 0
+    private var awaitingCatalog = false
     private var featuredJob: Job? = null
     private var liveSubscriptionJob: Job? = null
     private var homeGeneration = 0
@@ -176,7 +181,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         val revision = state.value.settingsRevision + 1
         activate(null, null); libraryCache.clear(); secondaryReturn.clear(); mutableSyncLink.value = null
         mutable.value = AppState(settingsRevision = revision)
-        startSaved()
+        restoreSaved(allowLive = false)
     }.await()
 
     private val credentials by lazy { ViewerSession(getApplication()) }
@@ -227,7 +232,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         connectViewer(site, true)
     }
 
-    private suspend fun connectViewer(site: ViewerApi, cancelJob: Boolean) {
+    private suspend fun connectViewer(site: ViewerApi, cancelJob: Boolean, launchLive: Boolean = false) {
         val profile = site.viewer
         val config = site.config.copy(viewerId = profile?.id ?: -1)
         val connected = EcoHubApi(config, store.deviceId, site.client)
@@ -237,7 +242,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         featuredJob?.cancel(); liveSubscriptionJob?.cancel()
         homeGeneration++
         try {
-            prepareStartup(connected, checkConnection = false, openWhileLoading = true, account = if (profile == null) null else site) {
+            prepareStartup(connected, checkConnection = false, openWhileLoading = true, launchLive = launchLive, account = if (profile == null) null else site) {
                 if (profile == null) credentials.clear()
                 store.saveAccount(config)
                 activate(connected, site.takeIf { profile != null })
@@ -255,6 +260,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
     }
 
     private fun activate(connected: EcoHubApi?, account: ViewerApi?) {
+        awaitingCatalog = false
         homeRefresh?.cancel()
         browsing.clear()
         vodAttempts.clear()
@@ -284,10 +290,15 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         if (!expired && old != null) viewModelScope.launch { runCatching { old.signOut() } }
     }
 
-    internal suspend fun approvePair(id: String) {
+    internal suspend fun markPairScanned(id: String) {
         val current = requireNotNull(cloud)
         require(current.config.origin == boundOrigin)
-        current.approvePair(id)
+        current.scanPair(id)
+    }
+    internal suspend fun approvePair(id: String): Boolean? {
+        val current = requireNotNull(cloud)
+        require(current.config.origin == boundOrigin)
+        return current.approvePair(id)
     }
     internal suspend fun devices() = requireNotNull(cloud).devices()
     internal suspend fun removeDevice(id: String) = requireNotNull(cloud).removeDevice(id)
@@ -368,7 +379,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                 }
                 if (cloud === site) {
                     siteFeed.value = site
-                    refreshAccount()
+                    if (!awaitingCatalog || state.value.screen !in listOf(Screen.LIVE, Screen.LIVE_PLAYER)) refreshAccount()
                 }
             }
             return
@@ -488,7 +499,9 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
             ?: throw java.io.IOException("连接站点超时，请重试")
     }
 
-    internal fun startSaved() {
+    internal fun startSaved() = restoreSaved(allowLive = true)
+
+    private fun restoreSaved(allowLive: Boolean) {
         featuredJob?.cancel()
         homeGeneration++
         startupJob?.cancel()
@@ -497,16 +510,17 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         mutable.update { it.copy(screen = Screen.STARTUP, startupStage = StartupStage.CONNECTING) }
         work {
             val config = withContext(Dispatchers.IO) { store.config }
+            val launchLive = allowLive && store.startInLive
             val localPreferences = withContext(Dispatchers.IO) { (store.detailAutoPlay to store.autoNext) }
             mutable.update { it.copy(detailAutoPlay = localPreferences.first, autoNext = localPreferences.second, autoPreferLine = store.autoPreferLine, playerClockMode = store.playerClockMode,
-                audioDecoderMode = store.audioDecoderMode, playerPreferences = store.playerPreferences, liveAutoSwitch = store.liveAutoSwitch, vodAutoSwitch = store.vodAutoSwitch, interactionEffects = store.interactionEffects) }
+                audioDecoderMode = store.audioDecoderMode, playerPreferences = store.playerPreferences, startInLive = store.startInLive, liveAutoSwitch = store.liveAutoSwitch, vodAutoSwitch = store.vodAutoSwitch, interactionEffects = store.interactionEffects) }
             if (config == null) {
                 val origin = boundOrigin
                 if (origin != null) {
                     val site = viewerClient(ServerConfig(origin))
                     try {
                         // checkSite validates public access and maintenance in one request.
-                        connectViewer(site, false)
+                        connectViewer(site, false, launchLive)
                         return@work
                     } catch (e: CancellationException) { throw e }
                     catch (e: ApiException) { if (e.status != 401) throw e }
@@ -514,7 +528,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                 }
                 mutable.update { it.copy(screen = Screen.SETUP) }
             } else coroutineScope saved@{
-                val cached = async(Dispatchers.IO) { store.cachedHome(config.scope) }
+                val cached = if (launchLive) null else async(Dispatchers.IO) { store.cachedHome(config.scope) }
                 if (config.viewerId > 0) {
                     val saved = withContext(Dispatchers.IO) { credentials.load(config.origin) }
                     if (saved == null) { signOut(true); return@saved }
@@ -522,7 +536,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                     val restored = EcoHubApi(config, store.deviceId, site.client)
                     activate(restored, site)
                     prepareStartup(restored, checkConnection = false, account = site, cached = cached,
-                        openWhileLoading = true, validateInBackground = true)
+                        openWhileLoading = true, validateInBackground = true, launchLive = launchLive)
                     return@saved
                 }
                 val current = EcoHubApi(config, withContext(Dispatchers.IO) { store.deviceId })
@@ -530,12 +544,12 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                 val guest = config.viewerId == -1L
                 if (guest) siteFeed.value = viewerClient(config)
                 prepareStartup(current, checkConnection = !guest, cached = cached, openWhileLoading = guest,
-                    validateInBackground = guest)
+                    validateInBackground = guest || launchLive, launchLive = launchLive)
             }
         }
     }
 
-    private suspend fun prepareStartup(current: EcoHubApi, checkConnection: Boolean, stayInSetup: Boolean = false, account: ViewerApi? = null, cached: kotlinx.coroutines.Deferred<Home?>? = null, openWhileLoading: Boolean = false, validateInBackground: Boolean = false, onReady: () -> Unit = {}) {
+    private suspend fun prepareStartup(current: EcoHubApi, checkConnection: Boolean, stayInSetup: Boolean = false, account: ViewerApi? = null, cached: kotlinx.coroutines.Deferred<Home?>? = null, openWhileLoading: Boolean = false, validateInBackground: Boolean = false, launchLive: Boolean = false, onReady: () -> Unit = {}) {
         startupJob?.cancel()
         val generation = ++startupGeneration
         val setupScreen = state.value.screen
@@ -544,22 +558,29 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
             AppState(screen = Screen.STARTUP, configured = true, server = current.config.origin,
                 settingsRevision = state.value.settingsRevision,
                 viewer = account?.viewer, restoringViewer = account != null && account.viewer == null, protocol = current.config.protocol,
-                favorites = if (account == null) store.favorites(current.config.scope) else emptyList(),
-                history = if (account == null) store.history(current.config.scope) else emptyList(), searches = store.searchHistory(current.config.scope), autoNext = store.autoNext,
+                favorites = if (account == null && !launchLive) store.favorites(current.config.scope) else emptyList(),
+                history = if (account == null && !launchLive) store.history(current.config.scope) else emptyList(),
+                searches = if (launchLive) emptyList() else store.searchHistory(current.config.scope), autoNext = store.autoNext,
                 detailAutoPlay = store.detailAutoPlay, autoPreferLine = store.autoPreferLine, playerClockMode = store.playerClockMode,
-                audioDecoderMode = store.audioDecoderMode, playerPreferences = store.playerPreferences, liveAutoSwitch = store.liveAutoSwitch, vodAutoSwitch = store.vodAutoSwitch, interactionEffects = store.interactionEffects)
+                audioDecoderMode = store.audioDecoderMode, playerPreferences = store.playerPreferences, startInLive = store.startInLive, liveAutoSwitch = store.liveAutoSwitch, vodAutoSwitch = store.vodAutoSwitch, interactionEffects = store.interactionEffects)
         }
         val ready = local.copy(screen = if (stayInSetup) setupScreen else Screen.HOME,
             sourceSavedRevision = state.value.sourceSavedRevision + if (stayInSetup) 1 else 0)
         libraryCache.clear()
-        val snapshot = if (cached != null) cached.await() else withContext(Dispatchers.IO) { store.cachedHome(current.config.scope) }
+        val snapshot = if (launchLive) null else if (cached != null) cached.await() else withContext(Dispatchers.IO) { store.cachedHome(current.config.scope) }
         val cachedHome = snapshot?.takeIf { it.banners.isNotEmpty() || it.shelves.any { shelf -> shelf.movies.isNotEmpty() } }
         val homeReady = kotlinx.coroutines.CompletableDeferred<Unit>()
         if (cachedHome != null) {
             // Decode the cached hero in parallel with composition, without waiting for the network.
             viewModelScope.launch(Dispatchers.IO) { PosterRepository.prepareCachedHero(getApplication(), cachedHome) }
         }
-        if (cachedHome != null || openWhileLoading) {
+        if (launchLive) {
+            onReady()
+            // Never render HOME on this route. The fullscreen player owns channel lookup.
+            awaitingCatalog = true
+            mutable.value = ready.copy(screen = Screen.LIVE_PLAYER, announcement = unreadAnnouncement(current))
+            homeReady.complete(Unit)
+        } else if (cachedHome != null || openWhileLoading) {
             onReady()
             mutable.value = ready.copy(home = cachedHome ?: Home(), loadingHome = cachedHome == null, announcement = unreadAnnouncement(current))
             homeReady.complete(Unit)
@@ -591,6 +612,36 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                 }
             }
             try {
+                // Keep site/session checks active but defer even the disk home snapshot, category
+                // prefetch, trending searches and image work until the viewer asks for on-demand.
+                val firstBrowse = if (launchLive) {
+                    val destination = mutable.first { it.screen in browseScreens || it.screen == Screen.MINE || it.screen == Screen.HISTORY }
+                    if (generation != startupGeneration || api !== current) return@launch
+                    launch {
+                        val scope = current.config.scope
+                        val lists = withContext(Dispatchers.IO) {
+                            Triple(if (account == null) store.favorites(scope) else emptyList(),
+                                if (account == null) store.history(scope) else emptyList(), store.searchHistory(scope))
+                        }
+                        if (generation == startupGeneration && api === current) mutable.update {
+                            it.copy(favorites = it.favorites.ifEmpty { lists.first }, history = it.history.ifEmpty { lists.second },
+                                searches = it.searches.ifEmpty { lists.third })
+                        }
+                    }
+                    if (destination.screen in browseScreens) destination.screen
+                    else mutable.first { it.screen in browseScreens }.screen
+                } else null
+                if (launchLive) {
+                    if (generation != startupGeneration || current !== api) return@launch
+                    awaitingCatalog = false
+                    mutable.update { it.copy(loadingHome = true) }
+                    if (account?.viewer != null) refreshAccount()
+                    val saved = withContext(Dispatchers.IO) { store.cachedHome(current.config.scope) }
+                    if (generation != startupGeneration || current !== api) return@launch
+                    if (saved != null && requestedHomeGeneration == homeGeneration) {
+                        mutable.update { it.copy(home = saved, loadingHome = false) }
+                    }
+                }
                 val catalog = StartupCoordinator(
                     checkSite = current::checkSite,
                     loadHome = {
@@ -605,11 +656,11 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                         }
                         current.home()
                     },
-                    loadCategories = current::categories,
+                    loadCategories = { if (firstBrowse == Screen.LIBRARY) emptyList() else current.categories() },
                     loadKeywords = current::hotKeywords,
                     warmImages = { PosterRepository.warm(getApplication(), it) },
                     loadLibrary = { current.filter(it) },
-                ).load(checkConnection, onHomeReady = { home ->
+                ).load(checkConnection && !launchLive, onHomeReady = { home ->
                     val accepted = withContext(Dispatchers.Main.immediate) {
                         if (generation != startupGeneration) throw CancellationException()
                         if (homeReady.isCompleted && requestedHomeGeneration != homeGeneration) false else {
@@ -782,6 +833,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         mutable.update { old ->
             val it = if (changingTab) browsing.restore(old, screen) else old
             it.copy(screen = screen, busy = false, error = null, restoringNavigation = !recordReturn,
+            loadingHome = it.loadingHome || (awaitingCatalog && screen == Screen.HOME),
             pageEntries = if (recordReturn && screen != from) it.nextPageEntries(screen) else it.pageEntries,
             backNavigationId = it.backNavigationId + if (recordReturn) 0 else 1,
             detailPlaybackRequested = it.detailPlaybackRequested && screen in listOf(Screen.DETAIL, Screen.PLAYER),
@@ -810,9 +862,9 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                     val failure = setupStartupError
                     if (failure == null) startSaved()
                     else mutable.update { it.copy(screen = Screen.STARTUP, busy = false, error = failure) }
-                } else if (destination != null) navigateTo(destination, false) else if (api != null) startSaved()
+                } else if (destination != null) navigateTo(destination, false) else if (api != null) restoreSaved(allowLive = false)
             }
-            Screen.SYNC -> secondaryReturn[Screen.SYNC]?.let { navigateTo(it, false) } ?: startSaved()
+            Screen.SYNC -> secondaryReturn[Screen.SYNC]?.let { navigateTo(it, false) } ?: restoreSaved(allowLive = false)
             Screen.PROFILE, Screen.PASSWORD, Screen.DEVICES, Screen.SETTINGS, Screen.SEARCH, Screen.LIVE_SOURCES, Screen.HISTORY -> navigateTo(secondaryReturn[state.value.screen] ?: Screen.HOME, false)
             else -> navigateTo(Screen.HOME, false)
         }
@@ -1054,6 +1106,15 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         mutable.update { it.copy(detailPlaybackRequested = true, screen = Screen.PLAYER,
             playbackSnapshot = if (startPlayback) (it.playbackSnapshot ?: PlaybackSnapshot(it.resumeMs, true)).copy(playWhenReady = true) else it.playbackSnapshot) }
     }
+    internal fun finishLiveStartup(owner: ViewerApi?, channels: List<LiveChannel>) {
+        val s = state.value
+        if (s.screen != Screen.LIVE_PLAYER || s.livePlayback != null || owner !== siteFeed.value) return
+        val current = api ?: return
+        val channel = LiveChannelNavigation.startup(channels, store.lastLiveChannel(current.config.scope))
+        if (channel == null) navigateTo(Screen.LIVE, false)
+        else startLive(channel.playInfo(), Screen.LIVE_PLAYER)
+    }
+
     private fun startLive(info: PlayInfo, screen: Screen) {
         liveFailover.reset()
         mutable.update { it.copy(screen = screen, livePlayback = info, liveAttemptId = it.liveAttemptId + 1,
@@ -1073,7 +1134,10 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         startLive(current.copy(lineId = lineId, episode = episode, url = url), state.value.screen)
     }
     fun onLivePlaybackReady(info: PlayInfo, attemptId: Int) {
-        mutable.update { if (it.livePlayback == info && it.liveAttemptId == attemptId) it.copy(liveSwitchMessage = "") else it }
+        val s = state.value
+        if (s.livePlayback != info || s.liveAttemptId != attemptId) return
+        api?.let { store.rememberLiveChannel(it.config.scope, info.movie.id.removePrefix("live:")) }
+        mutable.update { it.copy(liveSwitchMessage = "") }
     }
     fun onLiveStable(info: PlayInfo, attemptId: Int) {
         val s = state.value
@@ -1233,7 +1297,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
             try {
                 val comments = current.danmaku(info.movie.id, info.episode, info.movie.name)
                 if (key == danmakuKey) mutable.update { if (it.detail == info && it.screen == Screen.PLAYER)
-                    it.copy(danmaku = comments, danmakuMedia = info, danmakuStatus = if (comments.isEmpty()) "暂无弹幕" else "已加载 ${comments.size} 条弹幕") else it }
+                    it.copy(danmaku = comments, danmakuMedia = info, danmakuStatus = "共${comments.size}条弹幕") else it }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { if (key == danmakuKey) mutable.update { it.copy(danmakuStatus = "弹幕暂不可用，可关闭后重开重试") } }
         }
@@ -1262,6 +1326,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         mutable.update { it.copy(audioDecoderMode = value, liveSwitchMessage = "",
             liveAttemptId = it.liveAttemptId + if (it.livePlayback != null) 1 else 0) }
     }
+    fun setStartInLive(value: Boolean) { store.startInLive = value; mutable.update { it.copy(startInLive = value) } }
     fun setLiveAutoSwitch(value: Boolean) { store.liveAutoSwitch = value; mutable.update { it.copy(liveAutoSwitch = value) } }
     fun setPlayerClockMode(value: PlayerClockMode) { store.playerClockMode = value; mutable.update { it.copy(playerClockMode = value) } }
     fun setDetailAutoPlay(value: Boolean) { store.detailAutoPlay = value; mutable.update { it.copy(detailAutoPlay = value) } }

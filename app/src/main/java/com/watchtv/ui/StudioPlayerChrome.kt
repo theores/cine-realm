@@ -79,12 +79,19 @@ internal fun Modifier.playerDrawerSurface(): Modifier {
 }
 
 @Composable
-internal fun PlaybackDrawerHeader(title: String, subtitle: String = "", close: () -> Unit, closeModifier: Modifier = Modifier, clock: (@Composable () -> Unit)? = null) {
+internal fun PlaybackDrawerHeader(title: String, subtitle: String = "", close: () -> Unit, closeModifier: Modifier = Modifier, detail: String = "", clock: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f)) {
             Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-            if (subtitle.isNotBlank()) Text(subtitle, Modifier.padding(top = 4.dp), color = Muted,
-                fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle.isNotBlank() || detail.isNotBlank()) {
+                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(subtitle, Modifier.weight(1f, fill = false), color = Muted, fontSize = 12.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (detail.isNotBlank()) Text(detail, color = StudioColors.Secondary, fontSize = 11.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
         if (clock != null) Box(Modifier.padding(end = 10.dp, top = 3.dp)) { clock() }
         PopupCloseButton(close, closeModifier.offset(x = 7.dp, y = (-6).dp))
@@ -214,10 +221,10 @@ fun StudioPlayerChrome(info: PlayInfo, position: Long, duration: Long, playing: 
             LaunchedEffect(lifecycle, clockMode, hudVisible) {
                 if (clockMode == PlayerClockMode.CONTROLS && !hudVisible) return@LaunchedEffect
                 lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    while (true) { now = System.currentTimeMillis(); delay(1_000L - now.mod(1_000L)) }
+                    while (true) { now = System.currentTimeMillis(); delay(60_000L - now.mod(60_000L)) }
                 }
             }
-            val showClock = playerClockVisible(clockMode, hudVisible, now)
+            val showClock = remember(clockMode, hudVisible, now) { playerClockVisible(clockMode, hudVisible, now) }
             if (show || (error != null && !(tv && live)) || (panel.isNotEmpty() && !tv)) {
                 Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(72.dp)
                     .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .82f), Color.Transparent)))
@@ -304,7 +311,10 @@ fun StudioPlayerChrome(info: PlayInfo, position: Long, duration: Long, playing: 
             val body: @Composable ColumnScope.() -> Unit = {
                     PlaybackDrawerHeader(
                         title = when (displayedPanel) { "channels" -> "电视直播"; "episodes" -> "选集"; "sources" -> "播放线路"; "audio" -> "音频解码方式"; "video" -> "视频解码方式"; "fit" -> "画面填充"; "clock" -> "全屏时间提示"; "seek" -> "进度移动时距"; "direction" -> "换台方向"; "danmaku" -> "弹幕设置"; "skip" -> "跳过片头片尾"; "intro" -> "跳过片头"; "outro" -> "跳过片尾"; "speed" -> "播放速度"; else -> "播放设置" },
-                        subtitle = if (live) info.movie.name else "${info.movie.name} · ${line?.episodes?.getOrNull(info.episode)?.name.orEmpty()}",
+                        subtitle = if (live || displayedPanel == "danmaku") info.movie.name
+                            else "${info.movie.name} · ${line?.episodes?.getOrNull(info.episode)?.name.orEmpty()}",
+                        detail = if (displayedPanel == "danmaku") listOf(line?.episodes?.getOrNull(info.episode)?.name.orEmpty(), danmakuStatus)
+                            .filter(String::isNotBlank).joinToString("  ·  ") else "",
                         close = { panel = "" },
                         clock = if (!portrait && showClock) ({ PlayerClockText(now, compact = true) }) else null,
                         closeModifier = Modifier.focusRequester(panelCloseFocus).onPreviewKeyEvent {

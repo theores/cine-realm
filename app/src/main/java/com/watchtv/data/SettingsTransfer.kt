@@ -37,7 +37,7 @@ class SettingsTransfer(context: Context) {
         const val MAX_BYTES = 4 * 1024 * 1024
         private val types = mapOf("server" to "string", "key" to "string", "protocol" to "int", "servers" to "string",
             "autoNext" to "boolean", "detailAutoPlay" to "boolean", "autoPreferLine" to "boolean", "autoLoad" to "boolean",
-            "audioDecoderMode" to "string", "liveAutoSwitch" to "boolean", "playerClockMode" to "string", "showPlayerClock" to "boolean",
+            "audioDecoderMode" to "string", "liveAutoSwitch" to "boolean", "startInLive" to "boolean", "playerClockMode" to "string", "showPlayerClock" to "boolean",
             "videoDecoderMode" to "string", "videoFit" to "string", "seekSeconds" to "int",
             "playbackSpeed" to "float", "channelDirection" to "string", "seekPreviewEnabled" to "boolean",
             "danmakuEnabled" to "boolean", "danmakuOpacity" to "float", "danmakuArea" to "float", "danmakuOffsetMs" to "long",
@@ -146,7 +146,7 @@ class SettingsTransfer(context: Context) {
         val playback = local.playerPreferences
         val preset = playback.danmaku
         mapOf("autoNext" to local.autoNext, "detailAutoPlay" to local.detailAutoPlay, "autoPreferLine" to local.autoPreferLine,
-            "autoLoad" to local.autoLoad, "audioDecoderMode" to local.audioDecoderMode.name, "liveAutoSwitch" to local.liveAutoSwitch,
+            "autoLoad" to local.autoLoad, "audioDecoderMode" to local.audioDecoderMode.name, "liveAutoSwitch" to local.liveAutoSwitch, "startInLive" to local.startInLive,
             "videoDecoderMode" to playback.videoDecoder.name, "videoFit" to playback.videoFit.name, "seekSeconds" to playback.seekSeconds,
             "playbackSpeed" to playback.speed, "channelDirection" to playback.channelDirection.name, "seekPreviewEnabled" to playback.seekPreviewEnabled,
             "playerClockMode" to local.playerClockMode.name, "danmakuEnabled" to preset.enabled, "danmakuOpacity" to preset.opacity,

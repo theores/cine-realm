@@ -169,6 +169,9 @@ class DesignSnapshotTest {
     @Test fun mobileLive() = capture("mobile-live", false) {
         MobileShell(Screen.LIVE, {}, {}) { StudioLiveContent(channels, isPlaying = true) {} }
     }
+    @Test fun inlineSynopsis() = capture("detail-inline", false, width = 350) {
+        StudioDetailContent(detailState.copy(detail = playInfo.copy(movie = detailMovie.copy(description = detailMovie.description.repeat(3)))), {}, {}, {}, { _, _, _ -> })
+    }
     @Test fun mobileDetail() = capture("mobile-detail", false) {
         StudioDetailContent(detailState, {}, {}, {}, { _, _, _ -> })
     }
@@ -216,7 +219,7 @@ class DesignSnapshotTest {
         DisposableEffect(current) { onDispose { current.player.release() } }
         Box(Modifier.fillMaxSize()) {
             DanmakuOverlay(current, listOf(DanmakuComment(0, "弹幕已显示", 0xFFFFFFFF, 1, true)))
-            StudioPlayerChrome(playInfo, 1000, 2_700_000, false, 1f, true, {}, null, {}, {}, {}, {}, {}, {}, { _, _ -> }, session = current, danmakuStatus = "已加载 168 条弹幕")
+            StudioPlayerChrome(playInfo, 1000, 2_700_000, false, 1f, true, {}, null, {}, {}, {}, {}, {}, {}, { _, _ -> }, session = current, danmakuStatus = "共168条弹幕")
         }
     }
     @Test fun detailReferenceSortedLines078() = capture("detail-probe-reference-078", false) {

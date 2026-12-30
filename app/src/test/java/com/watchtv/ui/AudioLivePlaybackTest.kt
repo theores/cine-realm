@@ -202,7 +202,7 @@ class AudioLivePlaybackTest {
         compose.setContent { val state by model.state.collectAsState()
             WatchTheme { Box(Modifier.requiredSize(792.dp, 774.dp)) {
                 if (appSettings) StudioSettingsContent(state, {}, {},
-                    onAudioDecoderMode = model::setAudioDecoderMode, onLiveAutoSwitch = model::setLiveAutoSwitch,
+                    onAudioDecoderMode = model::setAudioDecoderMode, onLiveAutoSwitch = model::setLiveAutoSwitch, onStartInLive = model::setStartInLive,
                     updatePreferences = model::updatePlayerPreferences)
                 else CompositionLocalProvider(LocalAudioDecoderMode provides state.audioDecoderMode,
                     LocalSetAudioDecoderMode provides model::setAudioDecoderMode, LocalLiveAutoSwitch provides state.liveAutoSwitch,
@@ -211,6 +211,12 @@ class AudioLivePlaybackTest {
                     StudioPlayerChrome(live(), 0, 0, true, 1f, true, {}, null, {}, {}, {}, {}, {}, {}, { _, _ -> })
                 }
             } }
+        }
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("启动时全屏直播"))
+        compose.onNodeWithText("启动时全屏直播").performClick()
+        compose.runOnIdle {
+            assertTrue(model.state.value.startInLive)
+            assertTrue(LocalStore(app).startInLive)
         }
         compose.onNode(hasScrollAction()).performScrollToNode(hasText("音频解码方式"))
         compose.onNodeWithText("音频解码方式").performClick()

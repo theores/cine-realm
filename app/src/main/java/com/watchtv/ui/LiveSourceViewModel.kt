@@ -83,6 +83,19 @@ class LiveSourceViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    // Use exactly the same site, cache and in-flight refresh as the live guide.
+    // A slow site must not trap the viewer in fullscreen, or resurrect playback on Back.
+    internal suspend fun startupChannels(owner: ViewerApi?): List<LiveChannel> {
+        bindSite(owner)
+        if (owner == null) {
+            reload()
+            if (site != null) return emptyList()
+            if (state.value.channels.isEmpty() && state.value.sources.any { it.enabled }) refreshIfNeeded()
+        }
+        kotlinx.coroutines.withTimeoutOrNull(8_000) { job?.join() }
+        return if (site === owner) state.value.channels else emptyList()
+    }
+
     private fun needsRefresh(now: Long) = now - checkedAt !in 0 until 30 * 60_000L
 
     fun refreshIfNeeded() {

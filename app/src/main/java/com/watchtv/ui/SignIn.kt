@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -62,11 +64,9 @@ private fun LandscapeLogin(back: (() -> Unit)?, resolving: Boolean, code: @Compo
 }
 
 @Composable
-private fun WidePairLogin(state: PairLoginState, focus: FocusRequester, account: FocusRequester, ready: Boolean, busy: Boolean) {
+private fun WidePairLogin(state: PairLoginState, focus: FocusRequester, account: FocusRequester, ready: Boolean, available: Boolean) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(24.dp)
-    val link = state.link
-    val error = state.error
     val remote = LocalTvMode.current || LocalRemoteControls.current
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(292.dp).focusRequester(focus).focusProperties { right = account }
@@ -75,24 +75,13 @@ private fun WidePairLogin(state: PairLoginState, focus: FocusRequester, account:
             .padding(7.dp).clip(RoundedCornerShape(17.dp)).background(Color.White)
             .clickable(enabled = ready, role = Role.Button, onClickLabel = "刷新二维码") { state.refresh++ }
             .padding(4.dp), contentAlignment = Alignment.Center) {
-            when {
-                busy || ready && link.isEmpty() && error.isEmpty() -> ActivitySpinner()
-                !ready -> NavIcon("scan", Color(0xff526780), Modifier.size(54.dp))
-                error.isNotEmpty() -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    NavIcon("refresh", Color(0xff126ab4), Modifier.size(38.dp))
-                    Text("刷新二维码", color = Color(0xff126ab4), modifier = Modifier.padding(top = 12.dp))
-                }
-                else -> LoginQr(link, "扫码登录")
-            }
+            PairPicture(state, available)
         }
         Spacer(Modifier.height(14.dp))
-        Text(when {
-            busy -> "正在登录…"
-            !ready -> "请重新连接后扫码"
-            error.isNotEmpty() -> error
-            else -> "用手机相机或映界扫一扫"
-        }, color = Color.White, fontSize = 17.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        if (ready) Text(if (remote) "按确定键刷新  ·  按右键输入账号" else "在手机上确认登录  ·  点击二维码刷新",
+        Text(state.caption(available), color = Color.White, fontSize = 17.sp,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        if (available) Text(if (!ready || state.finalizing) "" else if (remote) "按确定键刷新  ·  按右键输入账号"
+            else if (state.scanned) "点击刷新二维码" else "在手机上确认登录  ·  点击二维码刷新",
             Modifier.padding(top = 6.dp), color = if (focused) LoginAccent else StudioColors.Secondary, fontSize = 14.sp)
     }
 }
@@ -119,6 +108,29 @@ private fun LoginAction(label: String, enabled: Boolean, loading: Boolean, plain
         contentAlignment = Alignment.Center) {
         if (loading) ActivitySpinner(Modifier.size(22.dp))
         else Text(label, color = ink, fontSize = if (plain) 16.sp else 19.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+internal fun PasswordEye(visible: Boolean, enabled: Boolean = true, toggle: () -> Unit) {
+    val ink = if (visible) LoginAccent else StudioColors.Secondary
+    val label = if (visible) "隐藏密码" else "显示密码"
+    Box(Modifier.size(44.dp).tvRowFocus(RoundedCornerShape(12.dp))
+        .semantics { contentDescription = label }
+        .clickable(enabled = enabled, role = Role.Button, onClick = toggle), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(22.dp)) {
+            val w = size.width
+            val stroke = Stroke(w * .075f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val outline = Path().apply {
+                moveTo(.04f * w, .5f * w)
+                cubicTo(.27f*w, .075f*w, .73f*w, .075f*w, .96f*w, .5f*w)
+                cubicTo(.73f*w, .925f*w, .27f*w, .925f*w, .04f*w, .5f*w)
+                close()
+            }
+            drawPath(outline, ink, style = stroke)
+            drawCircle(ink, .14f * w, style = stroke)
+            if (!visible) drawLine(ink, Offset(.13f*w, .1f*w), Offset(.87f*w, .9f*w), stroke.width, StrokeCap.Round)
+        }
     }
 }
 
@@ -152,18 +164,16 @@ internal fun LoginField(label: String, hint: String, value: String, secret: Bool
                     if (value.isEmpty()) Text(hint, color = Color(0xff989eaa), fontSize = 15.sp, maxLines = 1)
                     input()
                 }
-                if (secret && split) LoginAction(if (show) "隐藏" else "显示", enabled, false, true) { show = !show }
-                else if (secret) Text(if (show) "隐藏" else "显示", color = Color(0xff8fc4ff), fontSize = 14.sp,
-                    modifier = Modifier.tvRowFocus().clickable(role = Role.Button) { show = !show }.padding(10.dp))
+                if (secret) PasswordEye(show, enabled) { show = !show }
             }
         })
 }
 
 @Composable
-internal fun SignIn(model: AppViewModel, site: ViewerApi?, exit: Boolean, resolving: Boolean, busy: Boolean, guestBusy: Boolean,
+internal fun SignIn(model: AppViewModel, site: ViewerApi?, exit: Boolean, resolving: Boolean, busy: Boolean, guestBusy: Boolean, pairBusy: Boolean,
                     notice: String?, user: String, password: String, retryRegistration: Boolean, setUser: (String) -> Unit, setPassword: (String) -> Unit,
                     back: () -> Unit, switchSite: () -> Unit, retry: () -> Unit, submit: () -> Unit,
-                    register: (() -> Unit)?, guest: (() -> Unit)?, paired: (ViewerApi) -> Unit) {
+                    register: (() -> Unit)?, guest: (() -> Unit)?, paired: suspend (ViewerApi) -> Unit) {
     val wide = LocalWideMode.current
     val bound = model.boundOrigin != null
     val remote = LocalTvMode.current || LocalRemoteControls.current
@@ -182,10 +192,11 @@ internal fun SignIn(model: AppViewModel, site: ViewerApi?, exit: Boolean, resolv
             runCatching { qrFocus.requestFocus() }
         }
     }
-    val pair = rememberPairLogin(model, site?.config?.takeIf { bound && ready && (wide || scan) }, paired)
+    val pair = rememberPairLogin(model, site?.config?.takeIf { bound && !resolving && (pairBusy || wide || scan) },
+        polling = ready || pairBusy, signedIn = paired)
     if (wide && bound) {
         LandscapeLogin(if (exit) null else back, resolving, code = {
-            WidePairLogin(pair, qrFocus, account, ready, busy)
+            WidePairLogin(pair, qrFocus, account, ready, site != null)
         }) {
             Column(Modifier.fillMaxWidth().padding(top = 10.dp).focusProperties { if (ready) left = qrFocus },
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -194,7 +205,7 @@ internal fun SignIn(model: AppViewModel, site: ViewerApi?, exit: Boolean, resolv
                 if (!notice.isNullOrBlank()) Text(notice, color = StudioColors.Orange, fontSize = 15.sp)
                 Spacer(Modifier.height(2.dp))
                 if (site == null && !busy) LoginAction("重新连接", true, false, click = retry)
-                else LoginAction("登录", canSubmit, busy && !guestBusy, click = login)
+                else LoginAction("登录", canSubmit, busy && !guestBusy && !pairBusy, click = login)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     if (register != null) LoginAction(if (retryRegistration) "重试获取注册状态" else "注册新账号", ready, false, true, register)
                     if (guest != null) LoginAction("游客访问", ready, guestBusy, true, guest)
@@ -204,13 +215,11 @@ internal fun SignIn(model: AppViewModel, site: ViewerApi?, exit: Boolean, resolv
         return
     }
     val code: @Composable () -> Unit = {
-        if (busy) {
+        if (ready || pairBusy) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ActivitySpinner()
-                Text("正在登录…", color = StudioColors.Secondary)
+                PairLogin(pair)
             }
-        } else if (ready) PairLogin(pair, qrFocus.takeIf { remote && wide }, account)
-        else if (!wide) {
+        } else if (!wide) {
             Text(notice ?: "暂时无法连接", color = StudioColors.Secondary)
             AccountAction("重新连接", click = retry)
         }
@@ -222,7 +231,7 @@ internal fun SignIn(model: AppViewModel, site: ViewerApi?, exit: Boolean, resolv
             if (!notice.isNullOrBlank()) Text(notice, color = StudioColors.Orange, fontSize = 14.sp)
             if (site == null && !busy) AccountAction("重新连接", Modifier.fillMaxWidth(), click = retry)
             else AccountAction("登录",
-                Modifier.fillMaxWidth().padding(top = 6.dp), enabled = canSubmit, loading = busy && !guestBusy, click = login)
+                Modifier.fillMaxWidth().padding(top = 6.dp), enabled = canSubmit, loading = busy && !guestBusy && !pairBusy, click = login)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 if (register != null) AccountAction(if (retryRegistration) "重试获取注册状态" else "注册新账号", plain = true, enabled = !busy, click = register)
                 if (guest != null) AccountAction("游客访问", plain = true, enabled = !busy, loading = guestBusy, click = guest)

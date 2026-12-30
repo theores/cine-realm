@@ -81,12 +81,26 @@ class LocalStore(context: Context) {
     var vodAutoSwitch: Boolean
         get() = prefs.getBoolean("vodAutoSwitch", false)
         set(value) { prefs.edit().putBoolean("vodAutoSwitch", value).apply() }
+    var startInLive: Boolean
+        get() = prefs.getBoolean("startInLive", false)
+        set(value) { prefs.edit().putBoolean("startInLive", value).apply() }
+
+    // Keep only the public channel identifier. URLs may contain expiring viewer tokens.
+    fun lastLiveChannel(scope: String) = prefs.getString(key(scope, "lastLive"), null)
+    fun rememberLiveChannel(scope: String, id: String) {
+        if (id.isNotBlank() && id != lastLiveChannel(scope)) prefs.edit().putString(key(scope, "lastLive"), id).apply()
+    }
+
     var liveAutoSwitch: Boolean
         get() = prefs.getBoolean("liveAutoSwitch", true)
         set(value) { prefs.edit().putBoolean("liveAutoSwitch", value).apply() }
     var playerClockMode: PlayerClockMode
         get() = prefs.getString("playerClockMode", null)?.let { value -> PlayerClockMode.entries.firstOrNull { it.name == value } }
-            ?: if (prefs.contains("showPlayerClock") && prefs.getBoolean("showPlayerClock", false)) PlayerClockMode.ALWAYS else PlayerClockMode.CONTROLS
+            ?: when {
+                !prefs.contains("showPlayerClock") -> PlayerClockMode.HOURLY
+                prefs.getBoolean("showPlayerClock", false) -> PlayerClockMode.ALWAYS
+                else -> PlayerClockMode.CONTROLS
+            }
         set(value) { prefs.edit().putString("playerClockMode", value.name).apply() }
 
     var playerPreferences: PlayerPreferences

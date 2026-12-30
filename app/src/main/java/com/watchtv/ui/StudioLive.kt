@@ -49,7 +49,7 @@ fun StudioLiveContent(channels: List<ChannelPresentation>, isPlaying: Boolean = 
 
 @Composable
 internal fun StudioLiveContent(catalog: LiveCatalog,
-    previewContent: (@Composable () -> Unit)? = null, playingChannelId: String? = null,
+    previewContent: (@Composable () -> Unit)? = null, selectedChannelId: String? = null,
     onSelect: (ChannelPresentation) -> Unit) {
     val wide = LocalWideMode.current
     val tv = LocalTvMode.current
@@ -162,7 +162,7 @@ internal fun StudioLiveContent(catalog: LiveCatalog,
                             fontSize = if (wide) (28 * unit).sp else 12.sp, fontWeight = FontWeight.Bold)
                         else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (wide) (24 * unit).dp else 8.dp)) {
                             members.forEachIndexed { column, channel ->
-                                LiveChannelCard(channel, selected = playingChannelId == channel.id,
+                                LiveChannelCard(channel, selected = selectedChannelId == channel.id,
                                     modifier = Modifier.weight(1f).then(if (channel.id == grouped[group]?.firstOrNull()?.id)
                                         Modifier.focusRequester(firstChannelFocus.getValue(group)) else Modifier)
                                         .onFocusChanged { if (it.hasFocus) selectedGroup.value = group },

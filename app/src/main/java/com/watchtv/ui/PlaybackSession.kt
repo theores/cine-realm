@@ -212,6 +212,7 @@ class PlaybackSession(context: Context, val info: PlayInfo, resumeMs: Long, star
     }
     var gestureHint by mutableStateOf("")
     var videoAspectRatio by mutableStateOf<Float?>(null)
+    internal var danmakuIntroShown = false
     var danmakuEnabled by mutableStateOf(danmakuPreset?.enabled ?: snapshot?.danmakuEnabled ?: true)
     var danmakuOpacity by mutableFloatStateOf(danmakuPreset?.opacity ?: snapshot?.danmakuOpacity ?: .8f)
     var danmakuArea by mutableFloatStateOf(danmakuPreset?.area ?: snapshot?.danmakuArea ?: .5f)
@@ -338,7 +339,6 @@ fun rememberPlaybackSession(info: PlayInfo?, resumeMs: Long, autoNext: Boolean,
                 session.buffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY) {
                     session.ready = true; session.error = null
-                    if (info.isLive) liveReady(info, restartToken)
                 }
                 if (state == Player.STATE_ENDED) {
                     session.persist()
@@ -377,6 +377,7 @@ fun rememberPlaybackSession(info: PlayInfo?, resumeMs: Long, autoNext: Boolean,
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 session.rendering = isPlaying
+                if (isPlaying && info.isLive && !session.castParked) liveReady(info, restartToken)
                 if (!isPlaying) session.persist()
             }
         }

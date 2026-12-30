@@ -18,71 +18,108 @@ import androidx.compose.ui.unit.dp
 import com.watchtv.data.DanmakuComment
 
 internal data class RunningDanmaku(val comment: DanmakuComment, var x: Float, val y: Float, val width: Float,
-    val font: Float, val height: Float, var remainingMs: Float)
+    val font: Float, val height: Float, var remainingMs: Float, var fadeMs: Float = 240f)
 
-internal class DanmakuTimeline(private val comments: List<DanmakuComment>) {
+internal class DanmakuTimeline(private val comments: List<DanmakuComment>, private var announce: Boolean = false) {
     val active = mutableListOf<RunningDanmaku>()
     private var nextIndex = 0
     private var previousTime: Long? = null
+    private var previousDensity = 1f
+    private var lastEntry: Long? = null
+    private var introUntil = Long.MIN_VALUE
+    private var introduction: RunningDanmaku? = null
     private var densityCredit = 1f
     private var viewport = IntSize.Zero
     fun resetPosition() { previousTime = null }
+
+    private fun firstAt(timeMs: Long): Int {
+        var low = 0
+        var high = comments.size
+        while (low < high) {
+            val middle = (low + high) ushr 1
+            if (comments[middle].timeMs < timeMs) low = middle + 1 else high = middle
+        }
+        return low
+    }
 
     fun update(timeMs: Long, size: IntSize, font: Float, rowHeight: Float, area: Float, speed: Float, density: Float,
         measure: (String) -> Float) {
         if (size.width <= 0 || size.height <= 0) return
         val previous = previousTime
         val reset = previous == null || timeMs < previous || timeMs - previous > 1_500 || viewport != size
-        if (!reset && active.isEmpty() && (nextIndex == comments.size || comments[nextIndex].timeMs > timeMs)) {
-            previousTime = timeMs
-            return
-        }
-        val velocity = (size.width + 160f) / 7f * (speed * .75f).coerceIn(.375f, 1.5f)
+        previousTime = timeMs
+        viewport = size
+        if (!reset && active.isEmpty() && (nextIndex == comments.size || comments[nextIndex].timeMs > timeMs)) return
+        // Normal now equals the old 0.75x setting. Fixed and rolling comments scale together.
+        val rate = speed.coerceIn(.5f, 1.5f) * .5625f
+        val velocity = (size.width + 160f) / 7f * rate
+        val frequency = density.coerceIn(.15f, 1f)
+        val rows = (size.height * area.coerceIn(.2f, 1f) / rowHeight).toInt().coerceIn(1, 40)
+        val capacity = kotlin.math.ceil(rows * 6f * frequency).toInt().coerceIn(1, 120)
         if (reset) {
             active.clear()
             densityCredit = 1f
-            var low = 0
-            var high = comments.size
-            val lookback = ((size.width + 400f) / velocity * 1000).toLong().coerceAtMost(30_000)
-            while (low < high) {
-                val middle = (low + high) ushr 1
-                if (comments[middle].timeMs < timeMs - lookback) low = middle + 1 else high = middle
+            lastEntry = null
+            introUntil = Long.MIN_VALUE
+            introduction = null
+            // A late response must not reconstruct a screen full of past comments.
+            nextIndex = firstAt(timeMs - if (announce) 300L else 2_000L)
+            if (announce && comments.isNotEmpty()) {
+                announce = false
+                val lead = DanmakuComment(timeMs, "${comments.size}条弹幕来袭", 0xFFB8E5FF)
+                active += RunningDanmaku(lead, size.width.toFloat(), 0f, measure(lead.text), font, rowHeight, 0f).also { introduction = it }
+                introUntil = timeMs + 950L
             }
-            nextIndex = low
         } else {
             val delta = (timeMs - previous!!).toFloat()
-            active.forEach { item ->
+            active.forEachIndexed { index, item ->
                 if (item.comment.mode == 0) item.x -= velocity * delta / 1000f
-                else item.remainingMs -= delta * (speed * .75f).coerceIn(.375f, 1.5f)
+                else item.remainingMs -= delta * rate
+                if ((frequency < previousDensity && index >= capacity) || item.y >= rows * rowHeight || item.fadeMs < 240f) {
+                    item.fadeMs -= delta.coerceAtLeast(1f)
+                }
             }
-            active.removeAll { if (it.comment.mode == 0) it.x + it.width < 0 else it.remainingMs <= 0 }
+            active.removeAll { it.fadeMs <= 0 || if (it.comment.mode == 0) it.x + it.width < 0 else it.remainingMs <= 0 }
         }
-        previousTime = timeMs
-        viewport = size
-        val frequency = density.coerceIn(.15f, 1f)
-        val maxActive = (120 * frequency).toInt().coerceAtLeast(6)
-        val rows = (size.height * area.coerceIn(.2f, 1f) / rowHeight).toInt().coerceIn(1, 40)
+        previousDensity = frequency
+        if (timeMs < introUntil || nextIndex >= comments.size || comments[nextIndex].timeMs > timeMs) return
+        val count = if (introduction != null && active.firstOrNull() === introduction) active.size - 1 else active.size
+        if (count >= capacity) return
+
+        // Limit both entrants per second and the physical gap in each lane. Sampling alone
+        // saturates every lane on busy feeds. Never replay a backlog after lowering density.
+        val travelMs = (size.width + font * 6f) / velocity * 1000f
+        val interval = (travelMs * (1f - frequency) / (rows * 3f * frequency)).coerceIn(60f, 330f / frequency)
+        if (lastEntry?.let { timeMs - it < interval } == true) return
+        val gap = maxOf(font * 1.25f, size.width * .24f * (1f - frequency))
+        if (comments[nextIndex].timeMs < timeMs - 2_000L) nextIndex = firstAt(timeMs - 2_000L)
         while (nextIndex < comments.size && comments[nextIndex].timeMs <= timeMs) {
             val comment = comments[nextIndex++]
-            val elapsed = (timeMs - comment.timeMs).toFloat()
-            densityCredit += frequency
-            if (densityCredit < 1f) continue
+            if (densityCredit < 1f) {
+                densityCredit += frequency
+                if (densityCredit < 1f) continue
+            }
             densityCredit -= 1f
-            if (active.size >= maxActive || (!reset && elapsed > 2_000)) continue
-            if (comment.mode != 0 && elapsed * speed >= 4_000) continue
-            val textWidth = measure(comment.text).coerceAtLeast(1f)
-            val x = if (comment.mode == 0) size.width - velocity * elapsed / 1000f else (size.width - textWidth) / 2
-            if (x + textWidth < 0) continue
+            val elapsed = if (reset) (timeMs - comment.timeMs).toFloat() else 0f
+            val x = size.width - velocity * elapsed / 1000f
             val candidates = if (comment.mode == 2) rows - 1 downTo 0 else 0 until rows
             val row = candidates.firstOrNull { candidate ->
                 val top = candidate * rowHeight
                 active.none { item ->
-                    val intersects = top < item.y + item.height && item.y < top + rowHeight
-                    intersects && (comment.mode != 0 || item.comment.mode != 0 ||
-                        !(item.x + item.width + 20 <= x || x + textWidth + 20 <= item.x))
+                    top < item.y + item.height && item.y < top + rowHeight &&
+                        (comment.mode != 0 || item.comment.mode != 0 || item.x + item.width + gap > x)
                 }
-            } ?: continue
-            active += RunningDanmaku(comment, x, row * rowHeight, textWidth, font, rowHeight, 4_000 - elapsed * speed)
+            } ?: run {
+                // No rolling lane is available. Discard the rest of this frame's burst
+                // in logarithmic time rather than testing every comment against every lane.
+                if (comment.mode == 0) nextIndex = firstAt(timeMs + 1)
+                return
+            }
+            val textWidth = measure(comment.text).coerceAtLeast(1f)
+            val start = if (comment.mode == 0) x else (size.width - textWidth) / 2
+            active += RunningDanmaku(comment, start, row * rowHeight, textWidth, font, rowHeight, 4_000 - elapsed * rate)
+            lastEntry = timeMs
+            return
         }
     }
 }
@@ -97,7 +134,7 @@ fun DanmakuOverlay(session: PlaybackSession, comments: List<DanmakuComment>) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     val timeline = remember(comments, session) {
         val needsSort = (1 until comments.size).any { comments[it - 1].timeMs > comments[it].timeMs }
-        DanmakuTimeline(if (needsSort) comments.sortedBy { it.timeMs } else comments)
+        DanmakuTimeline(if (needsSort) comments.sortedBy { it.timeMs } else comments, announce = !session.danmakuIntroShown)
     }
     var frame by remember(timeline) { mutableIntStateOf(0) }
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD } }
@@ -113,8 +150,9 @@ fun DanmakuOverlay(session: PlaybackSession, comments: List<DanmakuComment>) {
         }
         val measure = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = font; typeface = Typeface.DEFAULT_BOLD }
         fun advance(position: Long) {
-            timeline.update(position + session.danmakuOffsetMs, size, font, rowHeight, session.danmakuArea,
+            timeline.update(position - session.danmakuOffsetMs, size, font, rowHeight, session.danmakuArea,
                 session.danmakuSpeed, session.danmakuDensity, measure::measureText)
+            if (size.width > 0 && size.height > 0) session.danmakuIntroShown = true
             val count = timeline.active.size
             if (count != 0 || visible != 0) {
                 visible = count
@@ -135,7 +173,8 @@ fun DanmakuOverlay(session: PlaybackSession, comments: List<DanmakuComment>) {
         timeline.active.forEach { item ->
             paint.textSize = item.font
             paint.color = item.comment.color.toInt()
-            paint.alpha = alpha
+            val entrance = if (item.comment.mode == 0) 1f else ((4_000f - item.remainingMs) / 130f).coerceIn(0f, 1f)
+            paint.alpha = (alpha * entrance * item.fadeMs / 240f).toInt()
             canvas.drawText(item.comment.text, item.x, item.y + item.font, paint)
         }
     }

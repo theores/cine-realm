@@ -24,8 +24,44 @@ class DanmakuPolicyTest {
         val crowded = (0..999).map { DanmakuComment(0, "拥挤弹幕$it") }
         val limited = DanmakuTimeline(crowded)
         limited.update(0, IntSize(800, 400), 16f, 28f, .5f, 1f, .2f) { 120f }
-        assertEquals(7, limited.active.map { it.y }.distinct().size)
+        assertEquals("a same-timestamp burst must not fill every lane on the first frame", 1, limited.active.size)
     }
+    @Test fun lateDataArrivesFromTheEdgeOnceAndDoesNotReplayPastCommentsAfterSeeking() {
+        val timeline = DanmakuTimeline((0..1500).map { DanmakuComment(it * 100L, "弹幕$it") }, announce = true)
+        fun tick(ms: Long) = timeline.update(ms, IntSize(800, 400), 16f, 26f, .5f, 1f, 1f) { 105f }
+        tick(82_000)
+        assertEquals("1501条弹幕来袭", timeline.active.single().comment.text)
+        assertEquals(800f, timeline.active.single().x, .01f)
+        tick(82_900)
+        assertTrue(timeline.active.single().x < 800f)
+        tick(83_000)
+        assertTrue(timeline.active.last().comment.timeMs >= 81_700)
+        assertEquals(800f, timeline.active.last().x, .01f)
+        assertEquals(800f - 960f / 7f * .75f * .75f, timeline.active.first().x, .01f)
+        timeline.resetPosition()
+        tick(104_000)
+        assertFalse(timeline.active.any { it.comment.text.endsWith("来袭") })
+    }
+
+    @Test fun changingDensityOnASaturatedFeedThinsTheCurrentFrameAndFutureAdmissions() {
+        val timeline = DanmakuTimeline((0..4_000).map { DanmakuComment(it * 10L, "密集$it") })
+        fun tick(ms: Long, density: Float) {
+            timeline.update(ms, IntSize(960, 432), 18f, 32f, .6f, 1f, density) { 98f }
+        }
+        for (time in 0L..15_000L step 20) tick(time, 1f)
+        val busy = timeline.active.size
+        assertTrue(busy > 16)
+        for (time in 15_020L..15_400L step 20) tick(time, .15f)
+        assertTrue(timeline.active.size < busy / 2)
+        val seen = mutableSetOf<String>()
+        for (time in 15_420L..35_000L step 20) {
+            tick(time, .15f)
+            seen += timeline.active.map { it.comment.text }
+            assertTrue(timeline.active.size <= 8)
+        }
+        assertTrue(seen.size in 3..18)
+    }
+
     @Test fun sparseCommentsReuseTheFirstLaneRatherThanFormingADiagonal() {
         val timeline = DanmakuTimeline((0..20).map { DanmakuComment(it * 2000L, "弹幕$it") })
         for (time in 0L..20_000L step 100) {

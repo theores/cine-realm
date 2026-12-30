@@ -15,7 +15,7 @@ class PlayerClockTest {
         assertFalse(playerClockVisible(PlayerClockMode.CONTROLS, false, at(12, 0, 0)))
         assertTrue(playerClockVisible(PlayerClockMode.HOURLY, false, at(12, 0, 0)))
         assertTrue(playerClockVisible(PlayerClockMode.HOURLY, false, at(12, 0, 9)))
-        assertFalse(playerClockVisible(PlayerClockMode.HOURLY, false, at(12, 0, 10)))
+        assertTrue(playerClockVisible(PlayerClockMode.HOURLY, false, at(12, 0, 59)))
         assertFalse(playerClockVisible(PlayerClockMode.HOURLY, false, at(12, 1, 0)))
         assertTrue(playerClockVisible(PlayerClockMode.HOURLY, false, at(0, 0, 0)))
         assertTrue(playerClockVisible(PlayerClockMode.ALWAYS, false, at(12, 34, 40)))

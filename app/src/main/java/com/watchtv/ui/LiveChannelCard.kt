@@ -10,6 +10,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -55,7 +57,8 @@ internal fun LiveChannelCard(entry: ChannelPresentation, selected: Boolean, modi
             }
         }.focusLift(focused, 1.025f).clip(ControlShape)
         .background(if (focused) Color(0xff36445d) else if (selected) Color(0xff1d3554) else Panel)
-        .border(if (focused) 2.dp else .6.dp,
+        .semantics { this.selected = selected }
+        .border(if (focused || selected) 2.dp else .6.dp,
             if (focused) StudioColors.Focus else if (selected) Mint else StudioColors.Hairline, ControlShape)
         .clickable(onClick = onPlay).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.Center) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

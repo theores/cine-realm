@@ -258,8 +258,57 @@ class RevisionInteractionTest {
         val description = "完整剧情".repeat(150)
         compose.runOnIdle { state = state.copy(busy = false, detail = PlayInfo(movie.copy(description = description),
             listOf(PlayLine("a", "线路", listOf(Episode("01", "file:///offline")))), "a", 0, "file:///offline")) }
-        compose.onNodeWithText(description).assertExists()
+        compose.onNodeWithText("完整剧情", substring = true).assertExists()
+        compose.onNodeWithText("展开", substring = true).assertHasClickAction()
         assertEquals(before, compose.onNodeWithTag("detail-synopsis").fetchSemanticsNode().boundsInRoot.height, 1f)
+    }
+
+    @Test fun synopsisHasAnInlineTailAndTheWholeBlockTogglesByTouchAndDpad() {
+        var expanded by mutableStateOf(false)
+        lateinit var input: androidx.compose.ui.input.InputModeManager
+        val body = "这是第一句。" + "一场🌧️过后，沿着小路一路往南。".repeat(12)
+        compose.setContent {
+            input = androidx.compose.ui.platform.LocalInputModeManager.current
+            WatchTheme { Box(Modifier.width(302.dp)) { DetailSynopsis(body, false, expanded) { expanded = !expanded } } }
+        }
+        val text = compose.onNodeWithTag("detail-synopsis")
+        text.assertTextContains("展开", substring = true)
+        val result = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(result) }
+        assertEquals(3, result.single().lineCount)
+        assertFalse(result.single().hasVisualOverflow)
+        text.performTouchInput { click(androidx.compose.ui.geometry.Offset(8f, 8f)) }
+        text.assertTextContains(body, substring = true).assertTextContains("收起", substring = true)
+        compose.runOnIdle { input.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard) }
+        text.performSemanticsAction(SemanticsActions.RequestFocus) { it() }.assertIsFocused()
+        text.performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionCenter) }
+        text.assertTextContains("展开", substring = true)
+        compose.runOnIdle { assertFalse(expanded) }
+    }
+    @Test fun portraitChannelSelectionDoesNotWaitForThePlayer() {
+        val catalog = LiveCatalog(listOf(ChannelPresentation("频道甲", "目录"), ChannelPresentation("频道乙", "目录")))
+        var selected by mutableStateOf<String?>(null)
+        compose.setContent { WatchTheme { Box(Modifier.requiredSize(393.dp, 800.dp)) {
+            StudioLiveContent(catalog, selectedChannelId = selected) { selected = it.id }
+        } } }
+        compose.onNodeWithText("频道甲").performClick().assertIsSelected()
+        compose.onNodeWithText("频道乙").performClick().assertIsSelected()
+        compose.onNodeWithText("频道甲").assertIsNotSelected()
+    }
+    @Test fun passwordVisibilityIsAnIconAndTheThreeLabelsLineUp() {
+        compose.setContent { WatchTheme { Column(Modifier.width(360.dp)) {
+            AccountInput("当前密码", "", true, hint = "旧密码") {}
+            AccountInput("新密码", "", true, hint = "输入新密码") {}
+            AccountInput("确认密码", "", true, hint = "再次确认") {}
+            LoginField("密码", "登录密码", "example", true, true, null, {})
+        } } }
+        val left = listOf("旧密码", "输入新密码", "再次确认").map {
+            compose.onNodeWithText(it, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
+        }
+        assertEquals(1, left.distinct().size)
+        compose.onNodeWithText("显示").assertDoesNotExist()
+        compose.onAllNodesWithContentDescription("显示密码", useUnmergedTree = true).assertCountEquals(4)[3].performClick()
+        compose.onNodeWithContentDescription("隐藏密码", useUnmergedTree = true).assertHasClickAction()
     }
 
     @Test fun liveFullscreenBackKeepsPlayerAndSmallWindowCanSwitchLines() {

@@ -31,6 +31,21 @@ class SettingsTransferTest {
     }
 
 
+    @Test fun clockUsesTheFullHourByDefaultButKeepsExplicitPreferences() {
+        val context = RuntimeEnvironment.getApplication()
+        val prefs = context.getSharedPreferences("watchtv", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val store = LocalStore(context)
+        assertFalse(store.startInLive)
+        assertEquals(PlayerClockMode.HOURLY, store.playerClockMode)
+        prefs.edit().putBoolean("showPlayerClock", false).commit()
+        assertEquals(PlayerClockMode.CONTROLS, store.playerClockMode)
+        prefs.edit().putBoolean("showPlayerClock", true).commit()
+        assertEquals(PlayerClockMode.ALWAYS, store.playerClockMode)
+        store.playerClockMode = PlayerClockMode.CONTROLS
+        assertEquals(PlayerClockMode.CONTROLS, LocalStore(context).playerClockMode)
+    }
+
     @Test fun seekPreviewDefaultsOffAndPersists() {
         val context = RuntimeEnvironment.getApplication()
         val store = LocalStore(context)
@@ -48,6 +63,8 @@ class SettingsTransferTest {
         store.saveConfig(ServerConfig("https://one.example", "key-one"))
         store.saveConfig(ServerConfig("https://two.example", "key-two"))
         store.autoNext = false
+        store.startInLive = true
+        store.rememberLiveChannel("https://one.example", "site-latest")
         store.audioDecoderMode = AudioDecoderMode.SYSTEM
         val playback = PlayerPreferences(VideoDecoderMode.SOFTWARE, VideoFit.ZOOM, 20, 1.25f, ChannelDirection.REVERSED,
             DanmakuPreset(opacity = .55f, offsetMs = -1000), seekPreviewEnabled = true)
@@ -61,6 +78,7 @@ class SettingsTransferTest {
         val transfer = SettingsTransfer(context)
         val data = transfer.export()
         assertFalse(data.toString(Charsets.UTF_8).contains("home@"))
+        assertFalse(data.toString(Charsets.UTF_8).contains("site-latest"))
         assertFalse(JSONObject(data.toString(Charsets.UTF_8)).getJSONObject("settings").has("device"))
         prefs.edit().clear().putString("device", "target-device").commit()
         transfer.import(data)
@@ -69,6 +87,7 @@ class SettingsTransferTest {
         assertEquals(2, store.servers().size)
         assertEquals("key-two", store.config!!.key)
         assertFalse(store.autoNext)
+        assertTrue(store.startInLive)
         assertEquals(AudioDecoderMode.SYSTEM, store.audioDecoderMode)
         assertEquals(.55f, store.danmakuPreset.opacity)
         assertEquals(-1000L, store.danmakuPreset.offsetMs)
@@ -76,7 +95,7 @@ class SettingsTransferTest {
         assertEquals(12345678901L, store.history("https://two.example").single().positionMs)
         assertEquals(listOf("测试"), store.searchHistory("https://two.example"))
         assertFalse(LiveSourceStore(context).sources().single().enabled)
-        assertEquals(TransferSummary(2, 1, 1, 1, 1, 24), SettingsTransfer.summary(data))
+        assertEquals(TransferSummary(2, 1, 1, 1, 1, 25), SettingsTransfer.summary(data))
     }
     @Test fun importingOneSectionKeepsUnselectedLocalData() {
         val context = RuntimeEnvironment.getApplication()
@@ -138,6 +157,6 @@ class SettingsTransferTest {
         assertTrue(store.detailAutoPlay)
         assertTrue(store.autoPreferLine)
         assertEquals(AudioDecoderMode.AUTO, store.audioDecoderMode)
-        assertEquals(PlayerClockMode.CONTROLS, store.playerClockMode)
+        assertEquals(PlayerClockMode.HOURLY, store.playerClockMode)
     }
 }

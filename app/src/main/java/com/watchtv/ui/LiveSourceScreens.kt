@@ -15,7 +15,7 @@ import com.watchtv.data.PlayInfo
 @Composable
 fun LiveScreen(onPlay: (PlayInfo) -> Unit, onManageSources: () -> Unit,
     onPreview: (PlayInfo) -> Unit = onPlay, previewContent: (@Composable () -> Unit)? = null,
-    playingChannelId: String? = null) {
+    selectedChannelId: String? = null) {
     val model: LiveSourceViewModel = liveSourceModel()
     val active = LocalPageActive.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -44,7 +44,7 @@ fun LiveScreen(onPlay: (PlayInfo) -> Unit, onManageSources: () -> Unit,
             FocusButton("重试", compact = true, enabled = !state.busy, onClick = { model.refresh() })
         }
         LiveGuideScope(state, model) {
-            Box(Modifier.weight(1f)) { StudioLiveContent(state.catalog, previewContent, playingChannelId) { item ->
+            Box(Modifier.weight(1f)) { StudioLiveContent(state.catalog, previewContent, selectedChannelId) { item ->
                 state.channels.find { it.id == item.id }?.playInfo()?.let { if (wide) onPlay(it) else onPreview(it) }
             } }
         }

@@ -4,6 +4,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import com.github.takahirom.roborazzi.captureRoboImage
 import com.watchtv.AppState
 import com.watchtv.AppViewModel
 import com.watchtv.data.Viewer
@@ -236,6 +237,91 @@ class AccountPanelTest {
             compose.runOnIdle { blocked = AppViewModel(app) }
             waitForSetup(blocked)
             assertNull(com.watchtv.data.LocalStore(app).config)
+        }
+    }
+
+    @Test fun qrConfirmationStaysInTheTelevisionQrPane() = pairFlow(wide = true)
+
+    @Config(sdk = [33], qualifiers = "w393dp-h840dp-port-mdpi")
+    @Test fun qrConfirmationStaysInThePhoneQrPane() = pairFlow(wide = false)
+
+    private fun pairFlow(wide: Boolean) {
+        okhttp3.mockwebserver.MockWebServer().use { server ->
+            val allowApproval = java.util.concurrent.atomic.AtomicBoolean()
+            val info = java.util.concurrent.CountDownLatch(1)
+            val starts = java.util.concurrent.atomic.AtomicInteger()
+            val code = "a".repeat(48)
+            server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse {
+                    val response = okhttp3.mockwebserver.MockResponse()
+                    val data = when (request.requestUrl!!.encodedPath.removePrefix("/api/")) {
+                        "config/basic" -> """{"state":true,"privateAccess":true}"""
+                        "register/config" -> """{"registrationMode":"open"}"""
+                        "cine-login/start" -> {
+                            starts.incrementAndGet()
+                            """{"id":"$code","secret":"private"}"""
+                        }
+                        "cine-login/poll" -> if (allowApproval.get()) {
+                            response.addHeader("Set-Cookie", "ecohub_auth_token=paired; Path=/; HttpOnly")
+                            """{"approved":true}"""
+                        } else """{"approved":false,"scanned":true}"""
+                        "account/info" -> {
+                            if (request.getHeader("Cookie") != "ecohub_auth_token=paired") return response.setResponseCode(401)
+                            info.await(15, java.util.concurrent.TimeUnit.SECONDS)
+                            """{"id":7,"userName":"ada"}"""
+                        }
+                        "home" -> """{"banners":[],"list":[]}"""
+                        "account/history", "account/favorites" -> """{"list":[],"total":0}"""
+                        "categories", "search/hot-keywords" -> "[]"
+                        else -> return response.setResponseCode(404)
+                    }
+                    return response.setBody("""{"code":0,"data":$data}""")
+                }
+            }
+            val origin = server.url("/").toString().trimEnd('/')
+            val model = AppViewModel(RuntimeEnvironment.getApplication(), false)
+            val owner = androidx.lifecycle.ViewModelStore().apply { put("model", model) }
+            org.robolectric.util.ReflectionHelpers.setField(model, "boundOrigin", origin)
+            model.showAccount(origin)
+            compose.setContent {
+                val panel = model.accountPanel.collectAsState().value
+                val state = model.state.collectAsState().value
+                WatchTheme { CompositionLocalProvider(LocalWideMode provides wide, LocalTvMode provides wide) {
+                    if (panel != null) AccountPage(state, model, panel)
+                } }
+            }
+            fun awaitText(text: String) = compose.waitUntil(12_000) {
+                compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+            }
+            fun snap(step: String) {
+                compose.mainClock.advanceTimeBy(250)
+                if (java.lang.Boolean.getBoolean("roborazzi.test.record")) {
+                    val device = if (wide) "tv" else "phone"
+                    compose.onRoot().captureRoboImage("build/outputs/design/pair-$device-$step.png")
+                }
+            }
+            try {
+                awaitText("扫码登录")
+                if (!wide) compose.onNodeWithText("扫码登录").performClick()
+                awaitText("已扫码")
+                snap("scanned")
+                compose.onNodeWithText("请在手机上确认登录").assertIsDisplayed()
+                assertNull(model.state.value.viewer)
+                allowApproval.set(true)
+                awaitText("手机已确认")
+                snap("confirm")
+                compose.onNodeWithText("正在登录…").assertIsDisplayed()
+                if (wide) compose.onNodeWithText("登录").assertIsDisplayed()
+                assertEquals(1, starts.get())
+                info.countDown()
+                compose.waitUntil(15_000) { compose.waitForIdle(); model.accountPanel.value == null }
+                assertEquals(com.watchtv.Screen.HOME, model.state.value.screen)
+                assertEquals(7L, model.state.value.viewer?.id)
+                assertEquals(1, starts.get())
+            } finally {
+                info.countDown()
+                compose.runOnIdle { owner.clear() }
+            }
         }
     }
 
