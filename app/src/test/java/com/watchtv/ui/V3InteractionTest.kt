@@ -117,7 +117,8 @@ class V3InteractionTest {
             } }
         }
         compose.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
-        compose.onNodeWithText("评分").assertIsSelected()
+        compose.onNodeWithText("默认").assertIsSelected()
+        compose.onNodeWithText("评分").assertIsNotSelected()
         fun card(index: Int) = compose.onNodeWithText("编号$index")
         card(4).performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         for (i in 4..19 step 5) card(i).assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }

@@ -19,7 +19,7 @@ internal class BrowseSessions {
     fun restore(s: AppState, destination: Screen, newTab: Boolean): AppState {
         val library = destination == Screen.LIBRARY
         val reset = library && newTab
-        val first = s.categories.firstOrNull()?.id.orEmpty()
+        val first = s.categories.firstOrNull()?.id ?: s.category
         // A page belongs to its query. Never show filtered results under default controls.
         val entry = entries[destination]?.takeUnless {
             reset && (it.category != first || it.filters.isNotEmpty() || it.pageError != null)
