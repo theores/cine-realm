@@ -1,7 +1,7 @@
 package com.watchtv.ui
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 
@@ -26,6 +26,13 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.withStarted
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
+import com.google.zxing.ReaderException
+import com.google.zxing.WriterException
+import com.google.zxing.common.BitMatrix
+import com.google.zxing.qrcode.QRCodeWriter
+import com.google.zxing.qrcode.decoder.Decoder
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import com.google.zxing.qrcode.detector.Detector
 import com.journeyapps.barcodescanner.*
 import com.watchtv.AppState
 import com.watchtv.AppViewModel
@@ -170,28 +177,52 @@ internal fun rememberPairLogin(model: AppViewModel, config: ServerConfig?, polli
 
 // ZXing centers complete modules with a four-module quiet zone. Render at
 // the final pixel size so neither density nor a fractional scale blurs edges.
-internal fun loginMatrix(link: String, pixels: Int) = com.google.zxing.qrcode.QRCodeWriter().encode(
-    link, BarcodeFormat.QR_CODE, pixels, pixels, mapOf(EncodeHintType.MARGIN to 4))
+internal fun loginMatrix(link: String, pixels: Int): BitMatrix {
+    val writer = QRCodeWriter()
+    fun encode(level: ErrorCorrectionLevel, utf8: Boolean = false): BitMatrix {
+        val hints = mutableMapOf<EncodeHintType, Any>(EncodeHintType.MARGIN to 4, EncodeHintType.ERROR_CORRECTION to level)
+        if (utf8) hints[EncodeHintType.CHARACTER_SET] = "UTF-8"
+        return writer.encode(link, BarcodeFormat.QR_CODE, pixels, pixels, hints)
+    }
+    // Some payloads form misleading finder/alignment patterns for the bundled camera reader.
+    // Try another layout of the very same ticket. Never block login on the self-check.
+    fun readable(matrix: BitMatrix) = try {
+        Decoder().decode(Detector(matrix).detect().bits).text == link
+    } catch (_: ReaderException) { false }
+    val original = encode(ErrorCorrectionLevel.L)
+    if (pixels < 100 || readable(original)) return original
+    for (level in listOf(ErrorCorrectionLevel.M, ErrorCorrectionLevel.Q, ErrorCorrectionLevel.H, ErrorCorrectionLevel.L)) {
+        val candidate = try { encode(level, utf8 = level == ErrorCorrectionLevel.L) } catch (_: WriterException) { continue }
+        if (candidate.width == pixels && readable(candidate)) return candidate
+    }
+    return original
+}
 
 @Composable
 internal fun LoginQr(link: String, label: String) {
-    Box(Modifier.fillMaxSize().semantics { contentDescription = label }.then(
-        Modifier.qrPixels(link)))
+    var side by remember { mutableIntStateOf(0) }
+    var image by remember(link, side) { mutableStateOf<ImageBitmap?>(null) }
+    val pixels = side
+    LaunchedEffect(link, pixels) {
+        if (pixels <= 0) return@LaunchedEffect
+        image = withContext(Dispatchers.Default) {
+            val matrix = loginMatrix(link, pixels)
+            val colors = IntArray(matrix.width * matrix.height) { i ->
+                if (matrix[i % matrix.width, i / matrix.width]) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+            }
+            android.graphics.Bitmap.createBitmap(colors, matrix.width, matrix.height,
+                android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+        }
+    }
+    Box(Modifier.fillMaxSize().onSizeChanged { side = minOf(it.width, it.height) }, contentAlignment = Alignment.Center) {
+        val ready = image
+        if (ready == null) ActivitySpinner(Modifier.size(32.dp), Color(0xff126ab4))
+        else Canvas(Modifier.fillMaxSize().semantics { contentDescription = label }) {
+            drawImage(ready, topLeft = androidx.compose.ui.geometry.Offset(
+                ((size.width - ready.width) / 2).toInt().toFloat(), ((size.height - ready.height) / 2).toInt().toFloat()))
+        }
+    }
 }
-
-private fun Modifier.qrPixels(link: String) = this.then(Modifier.drawWithCache {
-    val side = size.minDimension.toInt().coerceAtLeast(1)
-    val matrix = loginMatrix(link, side)
-    val pixels = IntArray(matrix.width * matrix.height) { i ->
-        if (matrix[i % matrix.width, i / matrix.width]) android.graphics.Color.BLACK else android.graphics.Color.WHITE
-    }
-    val image = android.graphics.Bitmap.createBitmap(pixels, matrix.width, matrix.height,
-        android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
-    onDrawBehind {
-        drawImage(image, topLeft = androidx.compose.ui.geometry.Offset(
-            ((size.width - image.width) / 2).toInt().toFloat(), ((size.height - image.height) / 2).toInt().toFloat()))
-    }
-})
 
 private enum class CodePhase { UNAVAILABLE, REQUESTING, READY, SCANNED, SIGNING_IN, FAILED }
 

@@ -1,6 +1,7 @@
 package com.watchtv.data
 
 import android.content.Context
+import androidx.core.content.edit
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -83,12 +84,12 @@ class LocalStore(context: Context) {
         set(value) { prefs.edit().putBoolean("vodAutoSwitch", value).apply() }
     var startInLive: Boolean
         get() = prefs.getBoolean("startInLive", false)
-        set(value) { prefs.edit().putBoolean("startInLive", value).apply() }
+        set(value) { prefs.edit { putBoolean("startInLive", value) } }
 
     // Keep only the public channel identifier. URLs may contain expiring viewer tokens.
     fun lastLiveChannel(scope: String) = prefs.getString(key(scope, "lastLive"), null)
     fun rememberLiveChannel(scope: String, id: String) {
-        if (id.isNotBlank() && id != lastLiveChannel(scope)) prefs.edit().putString(key(scope, "lastLive"), id).apply()
+        if (id.isNotBlank() && id != lastLiveChannel(scope)) prefs.edit { putString(key(scope, "lastLive"), id) }
     }
 
     var liveAutoSwitch: Boolean

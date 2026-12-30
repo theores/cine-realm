@@ -45,6 +45,22 @@ class AccountPanelTest {
         }
     }
 
+    @Test fun difficultTicketPatternsDecodeWithTheDefaultCameraReaderAtTheirDisplaySize() {
+        for ((side, id) in listOf(
+            220 to "67899c3d8b438bb53afb3f6b2f4a80a71804bd08b8c1a952",
+            258 to "742b137df3e17b5e340e260a67793d55f34292708671bd38",
+            420 to "8a8a93baa87e5cd1e427e1f174a77d231fa0bc4f9573a555",
+            840 to "c4eb3d9e6d3aca2bb05f43bd92615367703fb3a50399852c"
+        )) {
+            val link = "https://example.test:666/cine-login.html#" + id
+            val image = loginMatrix(link, side)
+            val pixels = IntArray(side * side) { if (image[it % side, it / side]) -16777216 else -1 }
+            val source = com.google.zxing.RGBLuminanceSource(side, side, pixels)
+            val code = com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(source))
+            assertEquals(link, com.google.zxing.MultiFormatReader().decode(code).text)
+        }
+    }
+
     @Test fun avatarIsCroppedAndCompressedBeforeUpload() {
         val bitmap = android.graphics.Bitmap.createBitmap(900, 450, android.graphics.Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(android.graphics.Color.RED)

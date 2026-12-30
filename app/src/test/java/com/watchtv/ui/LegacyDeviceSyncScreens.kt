@@ -1,7 +1,6 @@
 package com.watchtv.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.background
@@ -18,8 +17,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -29,9 +26,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.EncodeHintType
-import com.journeyapps.barcodescanner.BarcodeEncoder
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.watchtv.data.*
@@ -79,8 +73,7 @@ internal fun SyncReceiveContent(active: Boolean, onApply: suspend (ByteArray, Se
     }
     val summary = remember(pending) { pending?.let { SettingsTransfer.summary(it) } }
     var selectedSections by remember(pending) { mutableStateOf(emptySet<SyncSection>()) }
-    val bitmap = remember(pair) { pair?.let { BarcodeEncoder().encodeBitmap(it.link, BarcodeFormat.QR_CODE, 0, 0,
-        mapOf(EncodeHintType.MARGIN to 4)).asImageBitmap() } }
+    val qrLink = remember(pair) { pair?.link }
     BoxWithConstraints(Modifier.fillMaxSize().testTag("sync-receive")) {
         val wide = LocalWideMode.current
         val detailsHeight = (maxHeight - 32.dp).coerceAtLeast(1.dp)
@@ -93,7 +86,7 @@ internal fun SyncReceiveContent(active: Boolean, onApply: suspend (ByteArray, Se
                         NavIcon("sync", Color(0xFF13856C), Modifier.size(64.dp))
                         Text("已收到设置", color = Color(0xFF152C28), fontWeight = FontWeight.Bold, fontSize = 20.sp)
                     }
-                    bitmap != null -> Image(bitmap!!, "接收设置二维码", Modifier.fillMaxSize(), filterQuality = FilterQuality.None)
+                    qrLink != null -> LoginQr(qrLink, "接收设置二维码")
                     else -> NavIcon("scan", Color(0xFF899B97), Modifier.size(64.dp))
                 }
             }

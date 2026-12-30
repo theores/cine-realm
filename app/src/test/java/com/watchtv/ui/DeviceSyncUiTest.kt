@@ -121,7 +121,7 @@ class DeviceSyncUiTest {
         try {
             System.setProperty("roborazzi.test.record", "true")
             val file = File("build/outputs/design/sync-qr-decode.png")
-            file.parentFile.mkdirs()
+            file.parentFile?.mkdirs()
             compose.onNodeWithTag("sync-qr-frame").captureRoboImage(file.path)
             val bitmap = android.graphics.BitmapFactory.decodeFile(file.path)
             val pixels = IntArray(bitmap.width * bitmap.height)
@@ -137,8 +137,13 @@ class DeviceSyncUiTest {
             val right = bitmap.width - 1 - dark.maxOf { it % bitmap.width }
             val top = dark.minOf { it / bitmap.width }
             val bottom = bitmap.height - 1 - dark.maxOf { it / bitmap.width }
-            assertTrue(listOf(left, right).all { it > 0 && it < bitmap.width * .12f })
-            assertTrue(listOf(top, bottom).all { it > 0 && it < bitmap.height * .12f })
+            // Check the exact four-module margin plus the integer-scale centering remainder.
+            val bounds = loginMatrix(first.pairing.link, bitmap.width).enclosingRectangle
+            assertEquals(bounds[0], left)
+            assertEquals(bounds[1], top)
+            assertEquals(bitmap.width - bounds[0] - bounds[2], right)
+            assertEquals(bitmap.height - bounds[1] - bounds[3], bottom)
+            assertTrue(minOf(left, right, top, bottom) >= 4)
             bitmap.recycle()
         } finally {
             if (previousRecord == null) System.clearProperty("roborazzi.test.record") else System.setProperty("roborazzi.test.record", previousRecord)
