@@ -357,10 +357,10 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
                     listOf("area" to "地区", "year" to "年代", "sort" to "排序").forEach { (key, label) ->
                         val actual = available.entries.firstOrNull { it.key.equals(key, true) }
                         if (actual != null) {
-                            val defaultName = if (key == "sort") actual.value.firstOrNull { it.value.isBlank() }?.name?.ifBlank { "默认" } ?: "默认" else "全部"
-                            FilterRow(label, listOf("" to defaultName) + actual.value.filter { it.value.isNotBlank() }.distinctBy { it.value }.map { it.value to it.name },
-                                state.filters.entries.firstOrNull { it.key.equals(actual.key, true) }?.value
-                                    ?: if (key == "sort" && actual.value.any { it.value == "score" }) "score" else "", wide, { onFilter(actual.key, it) })
+                            val options = actual.value.filter { it.value.isNotBlank() }.distinctBy { it.value }.map { it.value to it.name }
+                            val choices = listOf("" to if (key == "sort") "默认" else "全部") + options
+                            val selected = state.filters.entries.firstOrNull { it.key.equals(actual.key, true) }?.value.orEmpty()
+                            FilterRow(label, choices, selected, wide, { onFilter(actual.key, it) })
                         }
                     }
                     val extras = available.filterKeys { it.lowercase() !in listOf("area", "year", "sort") }

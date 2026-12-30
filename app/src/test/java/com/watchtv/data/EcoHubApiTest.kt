@@ -137,6 +137,10 @@ class EcoHubApiTest {
         assertEquals("/api/filmClassifySearch", v2.encodedPath)
         assertEquals("2", v2.queryParameter("Pid"))
         assertEquals("2026", v2.queryParameter("Year"))
+        assertEquals("score", v2.queryParameter("Sort"))
+        enqueue("""{"list":[]}""")
+        api(3).filter("2", 2, mapOf("Sort" to ""))
+        assertEquals(listOf("score"), server.takeRequest().requestUrl!!.queryParameterValues("sort"))
     }
     @Test fun catalogSearchAndPlayFormRealNetworkRoundTrip() = runBlocking {
         enqueue("""{"banners":[{"mid":42,"name":"影片","picture":"/poster.jpg"}],"content":[]}""")

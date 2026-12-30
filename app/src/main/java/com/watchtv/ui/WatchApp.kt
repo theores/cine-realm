@@ -525,7 +525,7 @@ private fun AppContent(state: AppState, model: AppViewModel, first: FocusRequest
                 Screen.SEARCH -> StudioSearchContent(state, model::search, model::openMovie, model::playMovie, model::back, model::clearSearches, model::nextPage, model::previewSearch)
                 Screen.LIBRARY -> StudioLibraryContent(state, { model.category(it) }, { key, value ->
                     val remaining = state.filters.filterKeys { !it.equals(key, true) }
-                    model.category(state.category, if (value.isBlank() && !key.equals("sort", true)) remaining else remaining + (key to value))
+                    model.category(state.category, if (value.isBlank()) remaining else remaining + (key to value))
                 }, model::openMovie, model::nextPage, model::retryLibrary)
                 Screen.MINE -> {
                     val tv = LocalTvMode.current

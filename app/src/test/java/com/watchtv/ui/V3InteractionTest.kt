@@ -1553,13 +1553,24 @@ class V3InteractionTest {
         assertEquals(sixth, compose.onNodeWithText("06").fetchSemanticsNode().boundsInRoot)
         assertEquals(seventh, compose.onNodeWithText("07").fetchSemanticsNode().boundsInRoot)
     }
-    @Test fun librarySortHighlightsTheServerDefaultWhenNoSortIsSent() {
+    @Test fun librarySortKeepsDefaultDistinctFromExplicitScore() {
         compose.setContent { WatchTheme { Box(Modifier.requiredSize(393.dp, 774.dp)) {
-            val page = MoviePage(filters = mapOf("Sort" to listOf(com.watchtv.data.FilterOption("最新上线", "time"))))
-            StudioLibraryContent(AppState(page = page), {}, { _, _ -> }, {}, {}, {})
+            val page = MoviePage(filters = mapOf("Sort" to listOf(
+                com.watchtv.data.FilterOption("最近更新", "update_stamp"),
+                com.watchtv.data.FilterOption("评分", "score"))))
+            var filters by remember { mutableStateOf(emptyMap<String, String>()) }
+            StudioLibraryContent(AppState(page = page, filters = filters), {}, { key, value ->
+                filters = if (value.isEmpty()) emptyMap() else mapOf(key to value)
+            }, {}, {}, {})
         } } }
         compose.onNodeWithText("默认").assertIsSelected()
-        compose.onNodeWithText("最新上线").assertIsNotSelected()
+        compose.onNodeWithText("评分").assertIsNotSelected().performClick()
+        compose.onNodeWithText("默认").assertIsNotSelected()
+        compose.onNodeWithText("评分").assertIsSelected()
+        compose.onNodeWithText("最近更新").assertIsNotSelected().performClick()
+        compose.onNodeWithText("最近更新").assertIsSelected()
+        compose.onNodeWithText("默认").performClick().assertIsSelected()
+        compose.onNodeWithText("评分").assertIsNotSelected()
     }
     @Test fun landscapeSearchKeepsPosterCardsAtReadableSize() {
         val page = MoviePage(movies = movies.take(6))
