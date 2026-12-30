@@ -21,6 +21,7 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: ./.github/actions/robolectric
       - run: ./gradlew testDebugUnitTest lintDebug assembleDebug --continue
       - uses: actions/upload-artifact@v4
         if: always()

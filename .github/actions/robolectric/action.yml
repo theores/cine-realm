@@ -1,0 +1,12 @@
+name: Prepare Robolectric SDKs
+description: Cache and verify the instrumented Android jars for unit tests
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v4
+      with:
+        path: ~/.cache/robolectric-sdks
+        key: robolectric-${{ hashFiles('.github/actions/robolectric/SHA256SUMS') }}
+    - name: Verify or download test SDKs
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/prepare.sh"
