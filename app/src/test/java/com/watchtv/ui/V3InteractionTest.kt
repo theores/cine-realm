@@ -51,7 +51,7 @@ class V3InteractionTest {
     }
 
     @Config(qualifiers = "w960dp-h540dp-land-mdpi")
-    @Test fun tvRangeShortcutFocusesFirstEpisodeWithoutStartingPlayback() {
+    @Test fun tvLongEpisodeGridHasNoRangeShortcutsAndStillPlaysLaterEpisodes() {
         val line = PlayLine("stream", "线路", (1..120).map { Episode("第${it}集", "file:///offline") })
         val info = PlayInfo(movies[0], listOf(line), line.id, 0, "file:///offline")
         var picked = -1
@@ -65,8 +65,10 @@ class V3InteractionTest {
             } }
         }
         compose.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
-        compose.onNodeWithText("91–120").performClick()
-        compose.onNodeWithText("91").assertIsDisplayed().assertIsFocused()
+        compose.onNodeWithText("91–120").assertDoesNotExist()
+        compose.onNodeWithText("1–30").assertDoesNotExist()
+        compose.onNodeWithTag("tv-detail-episodes").performScrollToNode(hasText("91"))
+        compose.onNodeWithText("91").assertIsDisplayed()
         compose.runOnIdle { assertEquals(-1, picked) }
         compose.onNodeWithText("91").performClick()
         compose.runOnIdle { assertEquals(90, picked) }
@@ -131,6 +133,33 @@ class V3InteractionTest {
         card(49).assertIsFocused().assertIsDisplayed()
         card(49).performKeyInput { repeat(6) { pressKey(Key.DirectionUp) } }
         card(19).assertIsFocused().assertIsDisplayed()
+    }
+
+    @Config(qualifiers = "w960dp-h540dp-land-mdpi")
+    @Test fun projectorLibraryFromSortThroughSlowPages() {
+        lateinit var input: InputModeManager
+        var count by mutableStateOf(24)
+        var requested by mutableStateOf(false)
+        compose.setContent {
+            input = LocalInputModeManager.current
+            val page = MoviePage(List(count) { Movie("p$it", "投影$it") }, current = count / 24, pageCount = 4,
+                filters = mapOf("year" to listOf(FilterOption("今年","2026")), "sort" to listOf(FilterOption("最近更新","update_stamp"),FilterOption("评分","score"))))
+            val state = AppState(screen = com.watchtv.Screen.LIBRARY, categories = listOf(Category("1","电影")), category = "1", page = page, busy = requested)
+            WatchTheme { CompositionLocalProvider(LocalTvMode provides true, LocalWideMode provides true, LocalStudioScale provides .5f) {
+                Box(Modifier.requiredSize(960.dp,540.dp)) {
+                    TvShell(state, {}, {}) { StudioLibraryContent(state, {}, {_,_->}, {}, { requested = true }, {}) }
+                }
+            } }
+        }
+        compose.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
+        compose.onNodeWithText("默认").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+            .performKeyInput { pressKey(Key.DirectionDown) }
+        for (row in 0..16) {
+            val index = row * 5
+            if (index >= count) compose.runOnIdle { assertTrue(requested); count += 24; requested = false }
+            val card = compose.onNodeWithText("投影$index")
+            card.assertIsFocused().assertIsDisplayed().performKeyInput { pressKey(Key.DirectionDown) }
+        }
     }
 
     @Test fun tvLibraryFastTraversalKeepsColumnAndNeverLeaksIntoRail() {
@@ -1309,7 +1338,7 @@ class V3InteractionTest {
             } }
         }
         compose.runOnIdle { input.requestInputMode(InputMode.Keyboard); show = true }
-        compose.onNodeWithText("返回映界首页").assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+        compose.onNodeWithText("返回映界首页").assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
         compose.onNodeWithText("退出到电视桌面").assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
         compose.waitForIdle()
         assertEquals("desktop", result)

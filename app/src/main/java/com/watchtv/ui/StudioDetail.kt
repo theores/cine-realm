@@ -1,6 +1,5 @@
 package com.watchtv.ui
 
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
@@ -228,7 +227,6 @@ fun StudioDetailContent(state: AppState, onBack: () -> Unit, onPlay: () -> Unit,
     }
     val longest = remember(labels) { labels.maxOfOrNull { it.length } ?: 2 }
     val episodeList = rememberLazyListState()
-    val jumpScope = rememberCoroutineScope()
     val episodes: @Composable () -> Unit = {
         val spacing = if (wide) (16 * unit).dp else 8.dp
         val height = if (wide) (64 * unit).dp.coerceAtLeast(40.dp) else 42.dp
@@ -240,26 +238,9 @@ fun StudioDetailContent(state: AppState, onBack: () -> Unit, onPlay: () -> Unit,
                 val inset = if (wide) 4.dp else 16.dp
                 val minimum = maxOf(if (wide) maxOf(height, (94 * unit).dp) else height, textWidth + 14.dp)
                 val columns = ((maxWidth - inset * 2 + spacing) / (minimum + spacing)).toInt().coerceAtLeast(1)
-                val remoteJump = LocalTvMode.current || LocalRemoteControls.current
-                var target by remember(movie.id, line?.id) { mutableIntStateOf(-1) }
                 val title: @Composable () -> Unit = {
                     Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("选集 (${labels.size} 集)", fontSize = if (wide) (27 * unit).sp else 15.sp, fontWeight = FontWeight.Bold)
-                        if (labels.size > 40) LazyRow(Modifier.weight(1f).padding(start = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items((labels.size + 29) / 30) { group ->
-                                val firstIndex = group * 30
-                                val end = minOf(firstIndex + 30, labels.size)
-                                Text("${firstIndex + 1}–$end", Modifier.tvRowFocus().clip(ControlShape)
-                                    .background(if (info.episode in firstIndex until end) Color(0xff203957) else Panel)
-                                    .clickable(role = Role.Button) {
-                                        jumpScope.launch {
-                                            episodeList.scrollToItem(firstIndex / columns + if (wide) 0 else 3)
-                                            if (remoteJump) target = firstIndex
-                                        }
-                                    }.padding(horizontal = 11.dp, vertical = 6.dp), color = if (info.episode in firstIndex until end) Mint else Color.White, fontSize = 13.sp)
-                            }
-                        }
                     }
                     if (labels.isEmpty() && !state.busy) Text("暂无可用剧集", color = Muted, fontSize = 12.sp)
                 }
@@ -277,12 +258,7 @@ fun StudioDetailContent(state: AppState, onBack: () -> Unit, onPlay: () -> Unit,
                                 horizontalArrangement = Arrangement.spacedBy(spacing)) {
                                 repeat(columns) { col ->
                                     val i = row * columns + col
-                                    val focus = if (target == i && i < labels.size) {
-                                        val entry = remember { FocusRequester() }
-                                        LaunchedEffect(i) { entry.requestFocus(); target = -1 }
-                                        Modifier.focusRequester(entry)
-                                    } else Modifier
-                                    if (i < labels.size) EpisodeCell(labels[i], info.episode == i, height, Modifier.weight(1f).then(focus)) {
+                                    if (i < labels.size) EpisodeCell(labels[i], info.episode == i, height, Modifier.weight(1f)) {
                                         onSelect(line!!.id, i, true)
                                     } else Spacer(Modifier.weight(1f))
                                 }

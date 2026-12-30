@@ -1,25 +1,39 @@
-# Cine Realm · 映界
+<p align="center"><img src="app/src/main/res/drawable/brand_logo.webp" width="84" alt="Cine Realm"></p>
 
-[简体中文](README.md) · [Download APK](https://github.com/theores/cine-realm/releases/latest)
+<h1 align="center">映界 · Cine Realm</h1>
 
-Cine Realm is an independent Android client for self-hosted [EcoHub](https://github.com/theores/EcoHub) servers. One APK supports phones, tablets and Android TV running Android 5.0 (API 21) or later on 32-bit or 64-bit ARM. The app interface is in Chinese.
+<p align="center">Your EcoHub library and live channels on phones, tablets, TVs and projectors.</p>
+<p align="center"><a href="https://github.com/theores/cine-realm/releases/latest"><b>Download for Android</b></a> · <a href="CHANGELOG.md">Release notes</a> · <a href="README.md">简体中文</a></p>
 
-The standard build ships without servers, accounts or media. Use an instance you trust and only access material you are authorized to use. This project is unaffiliated with the EcoHub maintainers.
+![Home on an Android projector](docs/screenshots/k4-home.png)
 
-## Getting started
+Cine Realm is an independent Android client for [EcoHub](https://github.com/theores/EcoHub). Sign in to the same site to pick up a film where you left off, or start directly on your last live channel. You need access to a site that provides the content. The standard app includes no servers, accounts or streams.
 
-1. Install the APK from the latest stable release.
-2. Enter the base URL of your server, such as `https://media.example.org`. On TV, a phone on the same trusted network can scan the sign-in code.
-3. Sign in or choose guest access if the server permits it.
+## Connect a device
 
-Browse movies and series, filter the library, search with a remote, resume playback and view channel schedules. Playback controls include speed, aspect ratio, on-screen comments, intro and outro skipping, and optional seek previews. Phones and tablets can cast to compatible DLNA receivers. Availability depends on the server, source and device.
+1. Install the APK from [Releases](https://github.com/theores/cine-realm/releases/latest) on an ARM device running Android 5.0 or later. Both 32-bit and 64-bit ARM devices use the same package.
+2. Enter your full site address, such as `https://media.example.org`. If you installed the client from your site's download page, the address is already bound to that site.
+3. Sign in with your account or use guest access where available. For a site login QR code, scan it with your phone and confirm the device in the browser. Local network pairing requires both devices on the same LAN.
 
-<p><img src="docs/screenshots/setup.png" width="21%" alt="Connect to a server"> <img src="docs/screenshots/search.png" width="75%" alt="T9 keyboard on TV"></p>
+## Watching on TV
 
-## Development
+| Library | Live channels |
+| --- | --- |
+| ![Library filters and posters](docs/screenshots/k4-library.png) | ![Channel guide](docs/screenshots/k4-live.png) |
+| Filter by category, region and year. Return from a title to resume browsing at the same position. | Switch channel groups and see what's on now. Guide availability depends on your site. |
 
-Use JDK 17, Android SDK 35 and Build Tools 35.0.0. Run `./gradlew :app:assembleDebug` from the repository root. Release builds require a persistent signing key for updates. Never embed secrets in an APK.
+Captured on a K4 projector running Android 5.0 at 1280 × 720 with Cine Realm v1.0.26. Titles and channels come from the connected site.
 
-[Build and release](docs/building.md) · [Privacy](docs/privacy.md) · [Contributing](CONTRIBUTING.md)
+Use Up and Down to navigate the sidebar, OK to select a section and Right to enter it. Search supports T9 input. During playback you can switch sources, adjust speed, choose an aspect ratio and configure timed comments. Enable direct live startup in settings to open your last channel on launch.
 
-Licensed under [GPL-3.0-only](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for bundled software.
+## Updates and support
+
+Check for updates in the profile tab. The app verifies the package and signing certificate before Android prompts you to install. For site-bound installs, update in the app or through the original site.
+
+For [issue reports](https://github.com/theores/cine-realm/issues), include the device model, Android release, app version and steps to reproduce. Remove account details, tokens and sign-in codes from screenshots.
+
+## Build
+
+Use JDK 17, Android SDK 35 and Build Tools 35.0.0. Run `./gradlew :app:assembleDebug` from the repository root.
+
+[Build and sign](docs/building.md) · [Contribute](CONTRIBUTING.md) · [Privacy](docs/privacy.md) · [GPL-3.0-only](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

@@ -101,6 +101,14 @@ fun StudioHomeContent(state: AppState, wide: Boolean, onMovie: (Movie) -> Unit, 
     PageReselectEffect { animated -> if (animated) list.animateScrollToItem(0) else list.scrollToItem(0) }
     val scope = rememberCoroutineScope()
     val navigation = state.home.shelves
+    var shelfSession by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
+    if (wide && featured.isNotEmpty()) LaunchedEffect(list) {
+        var moved = false
+        snapshotFlow { list.canScrollBackward }.collect { away ->
+            if (moved && !away) shelfSession++
+            moved = away
+        }
+    }
     val sectionOffset = (if (!wide && featured.isEmpty()) 1 else 0) + (if (featured.isNotEmpty()) 1 else 0) + (if (!wide && navigation.isNotEmpty()) 1 else 0)
     val selectedAnchor by remember(list, navigation, sectionOffset) { derivedStateOf {
         (list.firstVisibleItemIndex - sectionOffset).coerceIn(0, navigation.lastIndex.coerceAtLeast(0))
@@ -157,7 +165,7 @@ fun StudioHomeContent(state: AppState, wide: Boolean, onMovie: (Movie) -> Unit, 
                                     },
                                 requester = moreFocus, compact = true, onClick = { onCategory(category) })
                         }
-                        val shelfScroll = rememberLazyListState()
+                        val shelfScroll = key(shelfSession) { rememberLazyListState() }
                         val focusGutter = posterFocusGutter()
                         LazyRow(state = shelfScroll, contentPadding = PaddingValues(horizontal = focusGutter, vertical = maxOf((20 * unit).dp, focusGutter)), horizontalArrangement = Arrangement.spacedBy((44 * unit).dp)) {
                             itemsIndexed(shelf.movies, key = { _, movie -> movie.id }, contentType = { _, _ -> "poster" }) { index, movie ->

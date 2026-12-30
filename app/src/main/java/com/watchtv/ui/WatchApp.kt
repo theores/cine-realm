@@ -356,12 +356,7 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
 
 @Composable
 internal fun LiveExitDialog(cancel: () -> Unit, home: () -> Unit, desktop: () -> Unit) {
-    StudioPopup("离开直播？", cancel, showClose = false) { dismiss ->
-        val initial = remember { FocusRequester() }
-        FocusButton("返回映界首页", Modifier.fillMaxWidth(), requester = initial, primary = true) { dismiss { home() } }
-        FocusButton("退出到电视桌面", Modifier.fillMaxWidth()) { dismiss { desktop() } }
-        LaunchedEffect(Unit) { withFrameNanos { }; initial.requestFocus() }
-    }
+    StudioExitDialog(onDismiss = cancel, onExit = desktop, onHome = home)
 }
 
 @Composable
@@ -564,7 +559,7 @@ private fun AppContent(state: AppState, model: AppViewModel, first: FocusRequest
                         { activity?.finishAndRemoveTask() })
                     if (state.livePlayback == null || liveSession == null) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        ActivitySpinner(Modifier.size(30.dp))
+                        PlaybackLoading(liveSession?.traffic, Modifier)
                         CircularBackButton(leave, Modifier.align(Alignment.TopStart).padding(18.dp))
                     }
                 } else {
@@ -591,7 +586,7 @@ private fun AppContent(state: AppState, model: AppViewModel, first: FocusRequest
                     if (info == null) {
                         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
                             if (state.busy) {
-                                ActivitySpinner(Modifier.align(Alignment.CenterHorizontally), color = Mint)
+                                PlaybackLoading(session?.traffic, Modifier.align(Alignment.CenterHorizontally))
                                 Text("正在切换播放", Modifier.align(Alignment.CenterHorizontally).padding(12.dp), color = Muted)
                             } else PlaybackError(state.screen == Screen.LIVE_PLAYER, state.error.orEmpty(), model::retry,
                                 Modifier.align(Alignment.CenterHorizontally))

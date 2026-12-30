@@ -83,7 +83,6 @@ fun PlayerScreen(
 ) {
     val active = session ?: rememberPlaybackSession(info, resumeMs, autoNext, onSelect,
         onProgress = { _, position, duration -> onProgress(position, duration) }) ?: return
-    DisposableEffect(active) { onDispose { active.previewSurface = null } }
     val player = active.player
     val live = info.isLive
     val tvPlayer = LocalTvMode.current && !embedded
@@ -340,14 +339,15 @@ fun PlayerScreen(
                         Text("正在投屏 · " + cast.state.device?.name.orEmpty(), color = Color.White, fontSize = 14.sp)
                     }
                 } else {
-            // Keep TV video on the hardware surface while Compose redraws the controls.
-            // TextureView remains necessary for rounded previews and frame capture.
-            val surface = tvPlayer && (live || !preferences.seekPreviewEnabled)
-            key(surface) {
+            // Live TV can use a hardware surface. Landscape VOD shares its output with the rounded preview.
+            val retained = !live && LocalWideMode.current
+            val surface = tvPlayer && live
+            key(active, surface, retained) {
             AndroidView(
                 factory = { viewContext ->
-                    (LayoutInflater.from(viewContext).inflate(if (surface) R.layout.player_surface else R.layout.player_view, null, false) as PlayerView).apply {
+                    (LayoutInflater.from(viewContext).inflate(if (retained) R.layout.player_retained else if (surface) R.layout.player_surface else R.layout.player_view, null, false) as PlayerView).apply {
                         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                        if (retained) active.vodOutput.attach(this)
                         useController = false
                         controllerAutoShow = false
                         setShowNextButton(false)
@@ -360,12 +360,12 @@ fun PlayerScreen(
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
-                onRelease = { if (active.previewSurface === it.videoSurfaceView) active.previewSurface = null; it.player = null; it.keepScreenOn = false },
+                onRelease = { if (active.previewSurface === it.playbackTexture(retained)) active.previewSurface = null; it.player = null; it.keepScreenOn = false },
                 update = { view ->
                     if (view.player !== player) view.player = player
                     if (view.resizeMode != ratio) view.resizeMode = ratio
                     if (view.keepScreenOn != playing) view.keepScreenOn = playing
-                    active.previewSurface = view.videoSurfaceView as? android.view.TextureView
+                    active.previewSurface = view.playbackTexture(retained)
                 },
             )
             }
@@ -422,12 +422,15 @@ fun PlayerScreen(
             val center = Modifier.align(Alignment.Center).clip(RoundedCornerShape(22.dp))
                 .background(Color(0xdf171c27)).padding(horizontal = 16.dp, vertical = 10.dp)
             when (overlay) {
-                PlayerOverlay.BUFFERING -> ActivitySpinner(Modifier.align(Alignment.Center).size(32.dp))
+                PlayerOverlay.BUFFERING -> if (embedded) ActivitySpinner(Modifier.align(Alignment.Center).size(32.dp))
+                    else PlaybackLoading(active.traffic, Modifier.align(Alignment.Center))
                 PlayerOverlay.GESTURE -> Text(active.gestureHint, center, color = Color.White, fontSize = 15.sp)
                 PlayerOverlay.CHANNEL -> Text(pendingChannel?.name.orEmpty(), center, color = Color.White, fontSize = 18.sp)
                 PlayerOverlay.SWITCHING, PlayerOverlay.SWITCH_FAILED -> Row(center,
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (switching) ActivitySpinner(Modifier.size(16.dp))
+                    if (switching) {
+                        if (embedded) ActivitySpinner(Modifier.size(16.dp)) else PlaybackLoading(active.traffic, Modifier)
+                    }
                     Text(if (switching) "正在切换线路" else "切换失败，已保留原线路", color = Color.White, fontSize = 13.sp)
                     if (!switching) FocusButton("重试", compact = true, onClick = onSwitchRetry)
                 }
@@ -459,3 +462,35 @@ internal fun playerOverlay(
 
 
 private const val TvPlaybackExitMillis = 2_000L
+
+private fun PlayerView.playbackTexture(retained: Boolean): android.view.TextureView? =
+    (if (retained) findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame).getChildAt(0)
+        else videoSurfaceView) as? android.view.TextureView
+
+internal fun formatLoadingRate(bytes: Long, elapsedMs: Long): String {
+    val kb = bytes.coerceAtLeast(0) * 1000.0 / (1024 * elapsedMs.coerceAtLeast(1))
+    return if (kb < 1024) "${kb.toLong()} KB/s"
+        else String.format(java.util.Locale.ROOT, "%.1f MB/s", kb / 1024)
+}
+
+@Composable
+internal fun PlaybackLoading(traffic: PlaybackTraffic?, modifier: Modifier) {
+    val speed by produceState("0 KB/s", traffic) {
+        if (traffic == null) return@produceState
+        var last = traffic.bytes()
+        var start = android.os.SystemClock.elapsedRealtime()
+        while (true) {
+            delay(500)
+            val now = android.os.SystemClock.elapsedRealtime()
+            val count = traffic.bytes()
+            value = formatLoadingRate(count - last, now - start)
+            start = now
+            last = count
+        }
+    }
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        ActivitySpinner(Modifier.size(32.dp))
+        Text(speed, Modifier.padding(top = 8.dp).background(Color.Black.copy(alpha = .52f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 10.dp, vertical = 3.dp), color = Color.White, fontSize = 12.sp)
+    }
+}

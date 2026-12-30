@@ -270,30 +270,31 @@ internal fun Modifier.tvPagePadding(screen: Screen, unit: Float): Modifier {
 }
 
 @Composable
-internal fun StudioExitDialog(onDismiss: () -> Unit, onExit: () -> Unit) {
+internal fun StudioExitDialog(onDismiss: () -> Unit, onExit: () -> Unit, onHome: (() -> Unit)? = null) {
     val continueFocus = remember { FocusRequester() }
     val remote = LocalTvMode.current || LocalRemoteControls.current
     val shape = RoundedCornerShape(24.dp)
     var exitRequested by remember { mutableStateOf(false) }
+    var homeRequested by remember { mutableStateOf(false) }
     AnimatedStudioDialog(onClose = {
         onDismiss()
-        if (exitRequested) onExit()
+        if (exitRequested) onExit() else if (homeRequested) onHome?.invoke()
     }) { dismiss ->
         Column(Modifier.widthIn(max = 500.dp).fillMaxWidth().testTag("app-exit-dialog")
             .clip(shape).background(Brush.verticalGradient(listOf(Color(0xFF212B3D), StudioColors.Surface)))
             .border(1.dp, StudioColors.Hairline, shape).padding(24.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Image(painterResource(com.watchtv.R.drawable.brand_logo), null, Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)))
-                Text("退出${com.watchtv.BuildConfig.NAME}？", Modifier.weight(1f).semantics { heading() }, color = Color.White,
+                Text(if (onHome == null) "退出${com.watchtv.BuildConfig.NAME}？" else "离开直播？", Modifier.weight(1f).semantics { heading() }, color = Color.White,
                     fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
                 PopupCloseButton({ dismiss {} }, Modifier.offset(x = 8.dp, y = (-8).dp).align(Alignment.Top))
             }
             Spacer(Modifier.height(24.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                FocusButton("继续观看", Modifier.weight(1f).heightIn(min = 48.dp)
+                FocusButton(if (onHome == null) "继续观看" else "返回映界首页", Modifier.weight(1f).heightIn(min = 48.dp)
                     .then(if (remote) Modifier.focusProperties { canFocus = true } else Modifier), requester = continueFocus,
-                    primary = true, fontSize = 15.sp, onClick = { dismiss {} })
-                FocusButton("返回桌面", Modifier.weight(1f).heightIn(min = 48.dp), fontSize = 15.sp,
+                    primary = true, fontSize = 15.sp, onClick = { dismiss { homeRequested = onHome != null } })
+                FocusButton(if (onHome == null) "返回桌面" else "退出到电视桌面", Modifier.weight(1f).heightIn(min = 48.dp), fontSize = 15.sp,
                     backgroundColor = Color.White.copy(alpha = .08f), onClick = { dismiss { exitRequested = true } })
             }
             LaunchedEffect(remote) { if (remote) { withFrameNanos { }; continueFocus.requestFocus() } }

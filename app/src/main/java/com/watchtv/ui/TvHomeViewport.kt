@@ -253,7 +253,7 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         else -> shelf!!.movies.lastIndex + if (shelf!!.isCategory) 1 else 0
     }
 
-    fun top() { row = 0; hero = 0; column = 0; resetMotion(); changed() }
+    fun top() { shelfOffsets.fill(0f); row = 0; hero = 0; column = 0; resetMotion(); changed() }
 
     fun select() {
         if (banners.isEmpty()) return
@@ -295,6 +295,7 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         if (row != oldRow) column = when {
             row == -1 -> 0
             row == 0 -> hero
+            oldRow == 0 -> 0
             else -> min(column, shelf!!.movies.lastIndex)
         }
         if (row == 0) hero = column
@@ -308,7 +309,8 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
                 else -> 165L
             }
             if (row != oldRow) {
-                if (oldRow > 0) shelfOffsets[oldRow-1] = horizontal.sample(now)
+                if (row == 0) shelfOffsets.fill(0f)
+                else if (oldRow > 0) shelfOffsets[oldRow-1] = horizontal.sample(now)
                 vertical.move(shelfStart, now, ms)
                 val index = if (row < 0) hero else cardIndex()
                 horizontal.snap(offsetFor(index, max(0, row)))

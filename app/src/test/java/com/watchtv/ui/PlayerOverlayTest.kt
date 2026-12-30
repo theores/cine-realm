@@ -4,6 +4,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PlayerOverlayTest {
+    @Test fun loadingRateUsesElapsedTimeAndMediaBytes() {
+        assertEquals("0 KB/s", formatLoadingRate(0, 500))
+        assertEquals("256 KB/s", formatLoadingRate(128 * 1024, 500))
+        assertEquals("1.5 MB/s", formatLoadingRate(3 * 1024 * 1024, 2000))
+    }
     @Test fun bufferingYieldsToFeedback() {
         assertEquals(PlayerOverlay.BUFFERING, playerOverlay(buffering = true))
         assertEquals(PlayerOverlay.SEEK, playerOverlay(seeking = true, gesture = true, buffering = true))

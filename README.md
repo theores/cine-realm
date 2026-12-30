@@ -1,57 +1,46 @@
-<p align="center"><img src="app/src/main/res/drawable/brand_logo.webp" width="96" alt="映界"></p>
+<p align="center"><img src="app/src/main/res/drawable/brand_logo.webp" width="84" alt="Cine Realm"></p>
 
 <h1 align="center">映界 · Cine Realm</h1>
 
-<p align="center">面向自部署 EcoHub 的第三方 Android 客户端</p>
+<p align="center">在手机、平板、电视和投影仪上观看你的 EcoHub 片库与直播。</p>
+<p align="center"><a href="https://github.com/theores/cine-realm/releases/latest"><b>下载 Android 客户端</b></a>　·　<a href="CHANGELOG.md">更新日志</a>　·　<a href="docs/configuration.md">连接帮助</a>　·　<a href="README_EN.md">English</a></p>
 
-<p align="center">
-  <a href="https://github.com/theores/cine-realm/releases/latest">下载 APK</a> ·
-  <a href="docs/configuration.md">连接服务器</a> ·
-  <a href="README_EN.md">English</a>
-</p>
+![电视首页，遥控器焦点位于轮播缩略图](docs/screenshots/k4-home.png)
 
-映界将点播片库、直播频道与个人观看记录放在同一个客户端中。手机、平板和 Android TV 使用同一份安装包，界面根据屏幕方向和输入设备调整，支持触控与遥控器操作。
+映界是独立开发的第三方 [EcoHub](https://github.com/theores/EcoHub) 客户端。手机上收藏影片，回到客厅打开电视，登录同一站点的账号就能继续看。家里习惯开机看电视，也可以跳过点播首页，直接进入上次收看的频道。
 
-客户端独立开发，与 EcoHub 官方无隶属关系。标准版不内置站点、账号或节目源。使用前请准备可访问的 [EcoHub 服务端](https://github.com/theores/EcoHub)，仅访问你有权使用的内容。
+## 第一次使用
 
-## 安装与连接
-
-1. 从 [Releases](https://github.com/theores/cine-realm/releases/latest) 下载 `cine-realm-版本号.apk`，在设备上打开并按系统提示安装。
-2. 输入服务器地址，例如 `https://media.example.org`。电视端可用同一局域网的手机扫描登录二维码。
-3. 登录站点账号。公开站点可使用游客访问。注册、邀请和设备数量由站点管理员设置。
-
-| 运行环境 | 要求 |
+| 你从哪里安装 | 打开后怎么做 |
 | --- | --- |
-| 系统 | Android 5.0（API 21）及以上 |
-| 架构 | armeabi-v7a、arm64-v8a |
-| 操作 | 触屏、方向键、确认键与返回键 |
+| [GitHub 正式版](https://github.com/theores/cine-realm/releases/latest) | 下载发行页中的 `cine-realm-版本号.apk`。首次打开输入完整站点地址，例如 `https://media.example.org`。 |
+| 站点的「客户端下载」 | 安装包已绑定这个站点，打开即可登录。要连接其他站点，请使用标准版。 |
 
-旧系统的证书库、硬件解码能力和厂商安装策略会影响可用功能。详见[连接与故障排查](docs/configuration.md)。
+支持 **Android 5.0 及以上**的 ARM 设备（32 位和 64 位）。电视可通过 U 盘或厂商提供的应用安装工具安装同一份 APK。标准版不提供账号、片源或节目数据，请先确认自己有权访问目标站点。
 
-## 功能
+**在电视上登录**　可用账号密码。登录页显示站点二维码时，用手机扫码，在浏览器内登录并确认设备。若页面提示局域网同步，则按提示让两台设备接入同一网络。允许游客访问的站点也可以直接浏览。
 
-- **片库**　浏览推荐、分类筛选和剧集详情，通过搜索记录、收藏与历史继续观看。横屏支持 T9 输入。
-- **播放**　支持多线路、倍速、画面比例、弹幕、跳过片头片尾与自动连播。可选进度缩略图，取帧不可用时仍显示时间。
-- **直播**　按分组浏览站点频道，查看节目单，使用遥控器切台。线路与节目数据取决于站点。
-- **投屏**　手机和平板可向局域网 DLNA 设备发送媒体，并控制播放和音量。可用操作取决于接收端。
-- **账号**　支持登录、个人资料、密码及登录设备管理。站点公告支持 Markdown。
-- **版本更新**　从「我的 → 检查更新」查看发布说明，下载并校验 APK，由系统完成安装。
+## 用遥控器看什么
 
-## 界面预览
+| 片库 | 直播 |
+| --- | --- |
+| [![片库分类和海报](docs/screenshots/k4-library.png)](docs/screenshots/k4-library.png) | [![频道和当前节目](docs/screenshots/k4-live.png)](docs/screenshots/k4-live.png) |
+| 按类型、地区、年代筛选，用方向键浏览海报。切回片库恢复默认筛选，从详情返回保留原位置。 | 选分组、切台、查看当前节目和节目单。站点提供节目数据时，无需另填 EPG 地址。 |
 
-<p><img src="docs/screenshots/setup.png" width="21%" alt="手机连接服务器"> <img src="docs/screenshots/search.png" width="75%" alt="横屏 T9 搜索"></p>
+以上均为 K4 投影仪实机截图，Android 5.0，1280 × 720，映界 v1.0.26。图片中的影片和频道来自连接的站点。点击图片可查看原图。
 
-## 自行构建
+- **找片**　左侧菜单用上下键移动焦点，按确认键切页，按右键进入内容区。横屏搜索支持 T9。
+- **追剧**　在详情页选择线路和集数。播放时可调倍速、画面比例、弹幕和片头片尾跳过时间，也可开启自动连播。
+- **直接看直播**　在「我的 → 应用设置」开启「启动直达直播」。上次的频道不可用时从第一个可用频道开始。电视上按返回键，可回到映界首页或退出到桌面。
 
-安装 JDK 17、Android SDK 35 和 Build Tools 35.0.0 后执行以下命令。
+## 更新与排障
 
-```sh
-./gradlew :app:assembleDebug
-```
+进入「我的 → 检查更新」查看新版本说明。下载可在后台继续，安装前会校验安装包和签名，最后由 Android 确认安装。渠道版用户请从原站点或应用内更新，以保留站点绑定。
 
-- [构建、签名与发布](docs/building.md)
-- [更新日志](CHANGELOG.md) · [参与开发](CONTRIBUTING.md) · [隐私与权限](docs/privacy.md)
+遇到连接失败、无法安装或个别影片没有声音，先查看[连接与故障排查](docs/configuration.md)。[反馈问题](https://github.com/theores/cine-realm/issues)时请附设备型号、Android 版本、映界版本和复现步骤。请遮挡账号、登录二维码和带令牌的地址。
 
-## 许可
+## 开发与许可
 
-项目采用 [GPL-3.0-only](LICENSE)。随附的第三方组件保留各自的许可证，详见[第三方声明](THIRD_PARTY_NOTICES.md)。
+使用 JDK 17、Android SDK 35 和 Build Tools 35.0.0。在仓库根目录执行 `./gradlew :app:assembleDebug`，Windows 使用 `.\gradlew.bat :app:assembleDebug`。
+
+[构建与签名](docs/building.md) · [参与开发](CONTRIBUTING.md) · [隐私与权限](docs/privacy.md) · [GPL-3.0-only](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md)

@@ -37,8 +37,20 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @androidx.annotation.OptIn(UnstableApi::class)
-internal fun playbackDataSourceFactory(context: Context): DefaultDataSource.Factory =
+internal fun playbackDataSourceFactory(context: Context, meter: PlaybackTraffic? = null): DefaultDataSource.Factory =
     DefaultDataSource.Factory(context, OkHttpDataSource.Factory(SourceTls.mediaClient).setUserAgent(ImagePolicy.USER_AGENT))
+        .apply { if (meter != null) setTransferListener(meter) }
+
+internal class PlaybackTraffic : androidx.media3.datasource.TransferListener {
+    private val total = java.util.concurrent.atomic.AtomicLong()
+    fun bytes() = total.get()
+    override fun onBytesTransferred(source: androidx.media3.datasource.DataSource, dataSpec: androidx.media3.datasource.DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+        if (isNetwork && bytesTransferred > 0) total.addAndGet(bytesTransferred.toLong())
+    }
+    override fun onTransferInitializing(source: androidx.media3.datasource.DataSource, dataSpec: androidx.media3.datasource.DataSpec, isNetwork: Boolean) = Unit
+    override fun onTransferStart(source: androidx.media3.datasource.DataSource, dataSpec: androidx.media3.datasource.DataSpec, isNetwork: Boolean) = Unit
+    override fun onTransferEnd(source: androidx.media3.datasource.DataSource, dataSpec: androidx.media3.datasource.DataSpec, isNetwork: Boolean) = Unit
+}
 
 internal fun playbackItem(info: PlayInfo): MediaItem {
     if (!info.isLive) return MediaItem.fromUri(info.url)
@@ -91,6 +103,7 @@ class PlaybackSession(context: Context, val info: PlayInfo, resumeMs: Long, star
     private val onProgress: (Long, Long) -> Unit, snapshot: PlaybackSnapshot? = null,
     val audioDecoderMode: AudioDecoderMode = AudioDecoderMode.AUTO, prepareImmediately: Boolean = true,
     danmakuPreset: DanmakuPreset? = null, softwareAvc: Boolean = false) {
+    internal val traffic = PlaybackTraffic()
     val player = ExoPlayer.Builder(context, PlaybackRenderersFactory(context, audioDecoderMode, softwareAvc))
         .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
         .apply {
@@ -107,7 +120,7 @@ class PlaybackSession(context: Context, val info: PlayInfo, resumeMs: Long, star
                 })
             }
         }
-        .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(playbackDataSourceFactory(context))).build().apply {
+        .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(playbackDataSourceFactory(context, traffic))).build().apply {
         setAudioAttributes(AudioAttributes.DEFAULT, true)
         setHandleAudioBecomingNoisy(true)
         setMediaItem(playbackItem(info))
@@ -198,6 +211,7 @@ class PlaybackSession(context: Context, val info: PlayInfo, resumeMs: Long, star
     }
 
     internal val previewFrames = SeekFrameCache()
+    internal val vodOutput = VodOutput(player)
     internal var previewSurface: android.view.TextureView? = null
     internal fun capturePreviewFrame(): android.graphics.Bitmap? =
         if (!ready || error != null) null else runCatching { previewSurface?.takeIf { it.isAvailable }?.getBitmap(256, 144) }.getOrNull()
@@ -414,6 +428,7 @@ fun rememberPlaybackSession(info: PlayInfo?, resumeMs: Long, autoNext: Boolean,
             lifecycle.removeObserver(observer)
             player.removeListener(listener)
             player.release()
+            session.vodOutput.release()
         }
     }
     LaunchedEffect(session, lifecycle) {

@@ -60,11 +60,11 @@ class TvDeckTest {
                     android.os.SystemClock.sleep(64)
                     view.draw(canvas)
                 }
-                view.key(KEYCODE_DPAD_LEFT,0)
+                view.key(KEYCODE_DPAD_RIGHT,0)
                 android.os.SystemClock.sleep(200)
                 view.draw(canvas)
                 view.key(KEYCODE_DPAD_CENTER,0)
-                assertEquals("8",selected)
+                assertEquals("2",selected)
             } finally { view.release(); bitmap.recycle() }
         }
     }

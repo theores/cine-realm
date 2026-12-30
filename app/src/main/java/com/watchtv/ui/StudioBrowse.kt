@@ -30,9 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import androidx.compose.ui.layout.BeyondBoundsLayout
-import androidx.compose.ui.layout.ModifierLocalBeyondBoundsLayout
-import androidx.compose.ui.modifier.modifierLocalConsumer
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
@@ -204,11 +202,11 @@ private class LibraryFocusTargets(private val scope: CoroutineScope, private val
     }
 
     val cards = mutableMapOf<Int, FocusRequester>()
-    var layout: BeyondBoundsLayout? = null
+    private fun visible(index: Int) = grid.layoutInfo.visibleItemsInfo.any { it.index == index + 1 }
 
     fun move(from: Int, to: Int) {
         waiting = null
-        if (pending == null && cards[to]?.requestFocus() == true && focused == to) return
+        if (pending == null && visible(to) && cards[to]?.requestFocus() == true && focused == to) return
         // Repeats may arrive before the next row has been placed. Base them on the
         // intended cell, then resolve the final destination once, on the next frame.
         pending = to
@@ -226,7 +224,11 @@ private class LibraryFocusTargets(private val scope: CoroutineScope, private val
         withFrameNanos { }
         while (true) {
             val goal = pending ?: return
-            val accepted = cards[goal]?.requestFocus() == true || placeRow(from, goal)
+            // A prefetched/beyond-bounds card can disappear immediately after it accepts
+            // focus on a slow TV. Move it inside the real viewport before handing off.
+            if (!visible(goal)) reveal(from, goal)
+            if (pending != goal) continue
+            val accepted = cards[goal]?.requestFocus() == true
             if (accepted && focused != goal) withFrameNanos { }
             if (pending != goal) continue
             if (focused != goal) {
@@ -244,18 +246,21 @@ private class LibraryFocusTargets(private val scope: CoroutineScope, private val
         }
     }
 
-    private fun placeRow(from: Int, to: Int): Boolean {
-        // Let the grid place just the missing row. Do not run a second scroll or
-        // allow spatial search to choose a different column or the navigation rail.
-        val direction = if (to > from) BeyondBoundsLayout.LayoutDirection.Below else BeyondBoundsLayout.LayoutDirection.Above
-        return layout?.layout(direction) {
-            val target = cards[to]
-            when {
-                target != null -> target.requestFocus()
-                hasMoreContent -> null
-                else -> false
-            }
-        } == true
+    private suspend fun reveal(from: Int, goal: Int) {
+        val layout = grid.layoutInfo
+        if (goal + 1 >= layout.totalItemsCount) return
+        val source = layout.visibleItemsInfo.firstOrNull { it.index == from + 1 }
+        if (source != null && kotlin.math.abs(goal - from) == layout.maxSpan) {
+            val step = source.size.height + layout.mainAxisItemSpacing
+            val y = source.offset.y + if (goal > from) step else -step
+            val distance = LibraryFocusScroll.calculateScrollDistance(
+                (y - layout.viewportStartOffset).toFloat(), source.size.height.toFloat(),
+                (layout.viewportEndOffset - layout.viewportStartOffset).toFloat())
+            grid.scrollBy(distance)
+        } else {
+            grid.scrollToItem(goal + 1)
+        }
+        withFrameNanos { }
     }
 }
 
@@ -386,8 +391,7 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
                         targets.cards[index] = target
                         onDispose { if (targets.cards[index] === target) targets.cards.remove(index) }
                     }
-                    Modifier.modifierLocalConsumer { ModifierLocalBeyondBoundsLayout.current?.let { targets.layout = it } }
-                        .focusRequester(target).onFocusChanged {
+                    Modifier.focusRequester(target).onFocusChanged {
                             if (it.isFocused) targets.focused = index
                             else if (targets.focused == index) targets.focused = -1
                         }.onPreviewKeyEvent { event ->

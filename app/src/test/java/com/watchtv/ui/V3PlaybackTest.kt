@@ -505,7 +505,12 @@ class V3PlaybackTest {
         compose.runOnIdle { assertEquals(1, fullscreen); assertEquals(false, active.player.playWhenReady) }
     }
     @Config(qualifiers = "w393dp-h774dp-mdpi")
-    @Test fun coverCreatesNoPlayerAndFullscreenKeepsSamePlayerInstance() {
+    @Test fun coverCreatesNoPlayerAndFullscreenKeepsSamePlayerInstance() = checkPlayerHandoff(false)
+
+    @Config(qualifiers = "w960dp-h540dp-land-mdpi")
+    @Test fun landscapeVideoSurvivesTwoFullscreenRoundTrips() = checkPlayerHandoff(true)
+
+    private fun checkPlayerHandoff(wide: Boolean) {
         val model = AppViewModel(RuntimeEnvironment.getApplication())
         val store = ViewModelStore().apply { put("model", model) }
         val info = PlayInfo(Movie("test", "测试影片"), listOf(PlayLine("a", "线路", listOf(Episode("01", "file:///offline-fixture.mp4")))),
@@ -518,7 +523,7 @@ class V3PlaybackTest {
                 if (view is android.view.ViewGroup) (0 until view.childCount).flatMap { views(view.getChildAt(it)) } else emptyList()
         compose.setContent {
             activity = androidx.activity.compose.LocalActivity.current!!
-            WatchTheme { Box(Modifier.requiredSize(393.dp, 774.dp)) { if (visible) WatchApp(state, model, false) } }
+            WatchTheme { Box(if (wide) Modifier.requiredSize(960.dp, 540.dp) else Modifier.requiredSize(393.dp, 774.dp)) { if (visible) WatchApp(state, model, wide) } }
         }
         compose.runOnIdle { assertEquals(0, views(activity.window.decorView).size); state = state.copy(detailPlaybackRequested = true) }
         compose.waitForIdle()
