@@ -360,7 +360,13 @@ fun PlayerScreen(
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
-                onRelease = { if (active.previewSurface === it.playbackTexture(retained)) active.previewSurface = null; it.player = null; it.keepScreenOn = false },
+                onRelease = {
+                    val video = it.playbackTexture(retained)
+                    if (retained) active.vodOutput.detach(video)
+                    if (active.previewSurface === video) active.previewSurface = null
+                    it.player = null
+                    it.keepScreenOn = false
+                },
                 update = { view ->
                     if (view.player !== player) view.player = player
                     if (view.resizeMode != ratio) view.resizeMode = ratio

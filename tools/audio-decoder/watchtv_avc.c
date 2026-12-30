@@ -8,8 +8,8 @@
 
 #define JNI_AVC(name) Java_com_watchtv_ui_SoftwareAvcRenderer_##name
 
-JNIEXPORT jlong JNICALL JNI_AVC(openDecoder)(JNIEnv *env, jclass type, jbyteArray configuration) {
-    const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_H264);
+JNIEXPORT jlong JNICALL JNI_AVC(openDecoder)(JNIEnv *env, jclass type, jbyteArray configuration, jboolean mpeg2) {
+    const AVCodec *codec = avcodec_find_decoder(mpeg2 ? AV_CODEC_ID_MPEG2VIDEO : AV_CODEC_ID_H264);
     if (!codec) return 0;
     AVCodecContext *context = avcodec_alloc_context3(codec);
     if (!context) return 0;
@@ -87,12 +87,52 @@ static void copy_plane(uint8_t *dst, int dst_stride, const uint8_t *src, int src
     }
 }
 
+static inline uint8_t clamp8(int value) {
+    return value <= 0 ? 0 : value >= 255 * 256 ? 255 : value >> 8;
+}
+
+// Some older gralloc implementations reject CPU-writable YV12 buffers.
+static int render_rgba(ANativeWindow *window, const AVFrame *frame) {
+    int code = 0;
+    if (ANativeWindow_getFormat(window) != WINDOW_FORMAT_RGBA_8888 ||
+        ANativeWindow_getWidth(window) != frame->width || ANativeWindow_getHeight(window) != frame->height)
+        code = ANativeWindow_setBuffersGeometry(window, frame->width, frame->height, WINDOW_FORMAT_RGBA_8888);
+    if (code != 0) return code;
+    ANativeWindow_Buffer b;
+    code = ANativeWindow_lock(window, &b, NULL);
+    if (code != 0) return code;
+    if (!b.bits || b.format != WINDOW_FORMAT_RGBA_8888 || b.stride < frame->width || b.height < frame->height) {
+        ANativeWindow_unlockAndPost(window);
+        return -EINVAL;
+    }
+    for (int y = 0; y < frame->height; ++y) {
+        const uint8_t *luma = frame->data[0] + y * frame->linesize[0];
+        const uint8_t *u = frame->data[1] + (y / 2) * frame->linesize[1];
+        const uint8_t *v = frame->data[2] + (y / 2) * frame->linesize[2];
+        uint8_t *dst = (uint8_t *)b.bits + y * b.stride * 4;
+        for (int x = 0; x < frame->width; ++x) {
+            int yy = 298 * (luma[x] - 16) + 128;
+            int cb = u[x / 2] - 128, cr = v[x / 2] - 128;
+            *dst++ = clamp8(yy + 409 * cr);
+            *dst++ = clamp8(yy - 100 * cb - 208 * cr);
+            *dst++ = clamp8(yy + 516 * cb);
+            *dst++ = 255;
+        }
+    }
+    return ANativeWindow_unlockAndPost(window);
+}
+
 JNIEXPORT jint JNICALL JNI_AVC(renderFrame)(JNIEnv *env, jclass type, jlong handle,
         jobject surface, jboolean configure) {
     const int yv12 = 0x32315659;
     const AVFrame *frame = (const AVFrame *)(uintptr_t)handle;
     ANativeWindow *window = ANativeWindow_fromSurface(env, surface);
     if (!window) return -EINVAL;
+    if (!configure && ANativeWindow_getFormat(window) == WINDOW_FORMAT_RGBA_8888) {
+        int result = render_rgba(window, frame);
+        ANativeWindow_release(window);
+        return result;
+    }
     int code = configure ? ANativeWindow_setBuffersGeometry(window, frame->width, frame->height, yv12) : 0;
     ANativeWindow_Buffer buffer;
     if (code == 0) code = ANativeWindow_lock(window, &buffer, NULL);
@@ -111,6 +151,7 @@ JNIEXPORT jint JNICALL JNI_AVC(renderFrame)(JNIEnv *env, jclass type, jlong hand
         int post = ANativeWindow_unlockAndPost(window);
         if (code == 0) code = post;
     }
+    if (code != 0) code = render_rgba(window, frame);
     ANativeWindow_release(window);
     return code;
 }

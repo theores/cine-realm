@@ -23,9 +23,10 @@ internal class PlaybackRenderersFactory(context: Context, private val mode: Audi
     override fun buildVideoRenderers(context: Context, extensionRendererMode: Int, mediaCodecSelector: MediaCodecSelector,
         enableDecoderFallback: Boolean, eventHandler: Handler, eventListener: androidx.media3.exoplayer.video.VideoRendererEventListener,
         allowedVideoJoiningTimeMs: Long, out: ArrayList<Renderer>) {
-        if (softwareAvc) out.add(SoftwareAvcRenderer(allowedVideoJoiningTimeMs, eventHandler, eventListener, 50))
+        if (softwareAvc) out.add(SoftwareAvcRenderer(allowedVideoJoiningTimeMs, eventHandler, eventListener, 50, false))
         super.buildVideoRenderers(context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback,
             eventHandler, eventListener, allowedVideoJoiningTimeMs, out)
+        if (!softwareAvc) out.add(SoftwareAvcRenderer(allowedVideoJoiningTimeMs, eventHandler, eventListener, 50, true))
     }
 
     override fun buildAudioRenderers(context: Context, extensionRendererMode: Int, mediaCodecSelector: MediaCodecSelector,

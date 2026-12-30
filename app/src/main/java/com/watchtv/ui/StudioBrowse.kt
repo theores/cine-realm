@@ -33,6 +33,8 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
@@ -286,15 +288,52 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
     var savedFilters by remember(state.server, state.category) { mutableStateOf(state.page.filters) }
     if (state.page.filters.isNotEmpty()) SideEffect { savedFilters = state.page.filters }
     val available = state.page.filters.ifEmpty { savedFilters }
-    val grid = rememberLazyGridState()
     val wide = LocalWideMode.current
+    val query = "${state.server}|${state.category}|${state.filters}"
+    val unit = if (wide) LocalStudioScale.current else 1f
+    val filters: @Composable (TvGridController?) -> Unit = { fast ->
+        Column(Modifier.fillMaxWidth().focusGroup()
+            .then(if (wide) Modifier.sheetSurface()
+            .padding(horizontal = (30 * unit).dp, vertical = (22 * unit).dp) else Modifier)
+            .padding(bottom = if (wide) 0.dp else 6.dp), verticalArrangement = Arrangement.spacedBy(if (wide) (18 * unit).dp else 8.dp)) {
+            val extras = available.filterKeys { it.lowercase() !in listOf("area", "year", "sort") }
+            val last = if (extraOpen && extras.isNotEmpty()) extras.keys.last()
+                else listOf("sort","year","area").firstOrNull { key -> available.keys.any { it.equals(key,true) } } ?: "type"
+            val expand: @Composable () -> Unit = {
+                Text(if (extraOpen) "▲ 收起更多筛选" else "▼ 展开更多筛选",
+                    Modifier.testTag("library-extra-filter").tvRowFocus().clickable { extraOpen = !extraOpen }.padding(horizontal = 8.dp, vertical = 6.dp), color = Mint, fontSize = 11.sp)
+            }
+            FilterRow("类型", state.categories.map { it.id to it.name }, state.category, wide, onCategory, fast.takeIf { last == "type" })
+            listOf("area" to "地区", "year" to "年代", "sort" to "排序").forEach { (key, label) ->
+                val actual = available.entries.firstOrNull { it.key.equals(key, true) }
+                if (actual != null) {
+                    val options = actual.value.filter { it.value.isNotBlank() }.distinctBy { it.value }.map { it.value to it.name }
+                    val choices = listOf("" to if (key == "sort") "默认" else "全部") + options
+                    val selected = state.filters.entries.firstOrNull { it.key.equals(actual.key, true) }?.value.orEmpty()
+                    FilterRow(label, choices, selected, wide, { onFilter(actual.key, it) },
+                            fast.takeIf { key == last }, if (wide && key == "sort" && extras.isNotEmpty()) expand else null)
+                }
+            }
+            if (extraOpen) extras.forEach { (key, options) ->
+                FilterRow(when (key.lowercase()) { "category", "cid" -> "分类"; "language" -> "语言"; "plot" -> "剧情"; else -> key },
+                    listOf("" to "全部") + options.filter { it.value.isNotBlank() }.distinctBy { it.value }.map { it.value to it.name },
+                    state.filters[key].orEmpty(), wide, { onFilter(key, it) }, fast.takeIf { key == last })
+            }
+            if (extras.isNotEmpty() && (!wide || available.keys.none { it.equals("sort",true) }))
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { expand() }
+        }
+    }
+    if (wide && LocalCompactHome.current && LocalTvMode.current) {
+        TvLibraryViewport(state,query,onMovie,onMore,onRetry,filters)
+        return
+    }
+    val grid = rememberLazyGridState()
     val columns = if (wide) 5 else 3
     val directional = LocalTvMode.current || LocalRemoteControls.current
     PageReselectEffect { animated -> if (animated) grid.animateScrollToItem(0) else grid.scrollToItem(0) }
     val pageActive = LocalPageActive.current
     var requested by remember(pageActive) { mutableStateOf<String?>(null) }
     val latestMore by rememberUpdatedState(onMore)
-    val query = "${state.server}|${state.category}|${state.filters}"
     val entryFocus = LocalTvCardReturnFocus.current
     var lastFocusedMovie by remember(query) { mutableStateOf<String?>(null) }
     var previousQuery by rememberSaveable { mutableStateOf(query) }
@@ -322,7 +361,6 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
             if (previousQuery == query && last >= threshold) requestNext()
         }
     }
-    val unit = if (wide) LocalStudioScale.current else 1f
     val focusGutter = posterFocusGutter()
     val menu = LocalMenuFocus.current
     val scope = rememberCoroutineScope()
@@ -354,31 +392,7 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
                 top = if (wide) (80 * unit).dp else 10.dp, bottom = if (wide) (36 * unit).dp else 90.dp),
             horizontalArrangement = Arrangement.spacedBy(if (wide) (36 * unit).dp else 10.dp), verticalArrangement = Arrangement.spacedBy(maxOf(10.dp, focusGutter))) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(Modifier.fillMaxWidth().focusGroup()
-                    .then(if (wide) Modifier.sheetSurface()
-                    .padding(horizontal = (30 * unit).dp, vertical = (22 * unit).dp) else Modifier)
-                    .padding(bottom = if (wide) 0.dp else 6.dp), verticalArrangement = Arrangement.spacedBy(if (wide) (18 * unit).dp else 8.dp)) {
-                    FilterRow("类型", state.categories.map { it.id to it.name }, state.category, wide, onCategory)
-                    listOf("area" to "地区", "year" to "年代", "sort" to "排序").forEach { (key, label) ->
-                        val actual = available.entries.firstOrNull { it.key.equals(key, true) }
-                        if (actual != null) {
-                            val options = actual.value.filter { it.value.isNotBlank() }.distinctBy { it.value }.map { it.value to it.name }
-                            val choices = listOf("" to if (key == "sort") "默认" else "全部") + options
-                            val selected = state.filters.entries.firstOrNull { it.key.equals(actual.key, true) }?.value.orEmpty()
-                            FilterRow(label, choices, selected, wide, { onFilter(actual.key, it) })
-                        }
-                    }
-                    val extras = available.filterKeys { it.lowercase() !in listOf("area", "year", "sort") }
-                    if (extraOpen) extras.forEach { (key, options) ->
-                        FilterRow(when (key.lowercase()) { "category", "cid" -> "分类"; "language" -> "语言"; "plot" -> "剧情"; else -> key },
-                            listOf("" to "全部") + options.filter { it.value.isNotBlank() }.distinctBy { it.value }.map { it.value to it.name },
-                            state.filters[key].orEmpty(), wide) { onFilter(key, it) }
-                    }
-                    if (extras.isNotEmpty()) Box(Modifier.fillMaxWidth(), contentAlignment = if (wide) Alignment.CenterEnd else Alignment.Center) {
-                        Text(if (extraOpen) "▲ 收起更多筛选" else "▼ 展开更多筛选",
-                            Modifier.testTag("library-extra-filter").clickable { extraOpen = !extraOpen }.padding(horizontal = 8.dp, vertical = 6.dp), color = Mint, fontSize = 11.sp)
-                    }
-                }
+                filters(null)
             }
             itemsIndexed(state.page.movies, key = { _, movie -> movie.id }, contentType = { _, _ -> "poster" }) { index, movie ->
                 val restore = if (entryFocus == null) Modifier else {
@@ -434,7 +448,7 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
 }
 
 @Composable
-private fun FilterRow(label: String, options: List<Pair<String, String>>, selected: String, wide: Boolean, onSelect: (String) -> Unit) {
+private fun FilterRow(label: String, options: List<Pair<String, String>>, selected: String, wide: Boolean, onSelect: (String) -> Unit, grid: TvGridController? = null, trailing: (@Composable () -> Unit)? = null) {
     val unit = if (wide) LocalStudioScale.current else 1f
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.width(if (wide) (90 * unit).dp else 34.dp), color = StudioColors.Tertiary, fontSize = if (wide) (24 * unit).sp else 11.sp, fontWeight = FontWeight.Bold)
@@ -450,7 +464,21 @@ private fun FilterRow(label: String, options: List<Pair<String, String>>, select
                     chosen -> Color(0xff254873)
                     else -> StudioColors.Surface
                 }
-                Box(Modifier.onFocusChanged { focused = it.isFocused }.focusLift(focused, 1.035f).clip(shape).background(fill).remoteHighlight(focused, shape)
+                val posterEntry = if (grid == null) Modifier else {
+                    val source = remember { FocusRequester() }
+                    DisposableEffect(grid, source) {
+                        onDispose { if (grid.returnTo === source) grid.returnTo = null }
+                    }
+                    val center = remember { FloatArray(1) }
+                    Modifier.focusRequester(source).onGloballyPositioned { center[0] = it.boundsInRoot().center.x }
+                        .onPreviewKeyEvent {
+                            if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown && grid.movies.isNotEmpty()) {
+                                grid.enter(center[0], source)
+                                true
+                            } else false
+                        }
+                }
+                Box(posterEntry.onFocusChanged { focused = it.isFocused }.focusLift(focused, 1.035f).clip(shape).background(fill).remoteHighlight(focused, shape)
                     .selectable(selected = chosen, role = Role.Button) { onSelect(value) }
                     .padding(horizontal = if (wide) (24 * unit).dp else 13.dp, vertical = if (wide) (12 * unit).dp else 8.dp)) {
                     Text(name, color = if (chosen) Color.White else Muted,
@@ -459,6 +487,7 @@ private fun FilterRow(label: String, options: List<Pair<String, String>>, select
                 }
             }
         }
+        trailing?.invoke()
     }
 }
 
@@ -838,7 +867,7 @@ internal fun PageRetry(retry: () -> Unit) {
 }
 
 @Composable
-private fun LocalLoading(label: String) {
+internal fun LocalLoading(label: String) {
     Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         ActivitySpinner(Modifier.size(18.dp), color = Mint)
         Text(label, Modifier.padding(start = 12.dp), color = Muted, fontSize = 12.sp)

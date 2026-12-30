@@ -28,15 +28,24 @@ import java.util.HashSet;
 @Keep
 @UnstableApi
 public final class SoftwareAvcRenderer extends DecoderVideoRenderer {
+    private final boolean mpegOnly;
+
     public SoftwareAvcRenderer(long joiningTimeMs, Handler handler, VideoRendererEventListener listener,
-            int maxDroppedFrames) {
+            int maxDroppedFrames, boolean mpegOnly) {
         super(joiningTimeMs, handler, listener, maxDroppedFrames);
+        this.mpegOnly = mpegOnly;
     }
 
     private static final class Library {
         static final boolean AVAILABLE = load();
 
         private static boolean load() {
+            if (Arrays.asList(Build.SUPPORTED_ABIS).contains("arm64-v8a")) {
+                try {
+                    System.loadLibrary("watchtvAvc");
+                    return true;
+                } catch (LinkageError | SecurityException unavailable) { return false; }
+            }
             if (!Arrays.asList(Build.SUPPORTED_ABIS).contains("armeabi-v7a")
                     || Runtime.getRuntime().availableProcessors() < 4) return false;
             // 32 位 ARM 库使用了 NEON 指令。旧 ARMv7 设备不一定支持。
@@ -68,16 +77,26 @@ public final class SoftwareAvcRenderer extends DecoderVideoRenderer {
                     && format.colorInfo.chromaBitdepth <= 8 && !ColorInfo.isTransferHdr(format.colorInfo)));
     }
 
-    @Override public String getName() { return "WatchTvSoftwareAvc"; }
+    public static boolean supportsMpeg2(Format f) {
+        return MimeTypes.VIDEO_MPEG2.equals(f.sampleMimeType) && f.drmInitData == null
+                && f.width > 0 && f.height > 0 && f.width <= 1920 && f.height <= 1200
+                && (f.width & 1) == 0 && (f.height & 1) == 0;
+    }
+
+    private boolean accepts(Format f) {
+        return supportsMpeg2(f) || (!mpegOnly && supportsClearAvc(f));
+    }
+
+    @Override public String getName() { return "WatchTvSoftwareVideo"; }
 
     @Override public int supportsFormat(Format format) {
-        return RendererCapabilities.create(supportsClearAvc(format) && isAvailable()
+        return RendererCapabilities.create(accepts(format) && isAvailable()
                 ? C.FORMAT_HANDLED : C.FORMAT_UNSUPPORTED_SUBTYPE);
     }
 
     @Override protected Decoder<DecoderInputBuffer, Frame, DecoderException> createDecoder(
             Format format, CryptoConfig cryptoConfig) throws DecoderException {
-        if (cryptoConfig != null || !supportsClearAvc(format)) throw new DecoderException("不支持此 H.264 软解格式");
+        if (cryptoConfig != null || !accepts(format)) throw new DecoderException("不支持此视频软解格式");
         return new AvcDecoder(format);
     }
 
@@ -96,7 +115,7 @@ public final class SoftwareAvcRenderer extends DecoderVideoRenderer {
                 int result = renderFrame(((Frame) output).handle, surface, configure);
                 if (result != 0) {
                     if (!surface.isValid()) return;
-                    throw new DecoderException("H.264 软解画面提交失败（" + result + "）");
+                    throw new DecoderException("视频软解画面提交失败（" + result + "）");
                 }
                 lastSurface = surface;
                 lastWidth = output.width;
@@ -142,7 +161,7 @@ public final class SoftwareAvcRenderer extends DecoderVideoRenderer {
             // 拆封后的 H.264 初始化数据按 Media3 提供的 Annex B 顺序拼接。
             int length = 0;
             for (byte[] bytes : format.initializationData) {
-                if (bytes.length > 1024 * 1024 - length) throw new DecoderException("H.264 初始化数据过大");
+                if (bytes.length > 1024 * 1024 - length) throw new DecoderException("视频初始化数据过大");
                 length += bytes.length;
             }
             byte[] configuration = new byte[length];
@@ -151,15 +170,15 @@ public final class SoftwareAvcRenderer extends DecoderVideoRenderer {
                 System.arraycopy(bytes, 0, configuration, offset, bytes.length);
                 offset += bytes.length;
             }
-            context = openDecoder(configuration);
-            if (context == 0) throw new DecoderException("无法初始化 H.264 软解器");
+            context = openDecoder(configuration, supportsMpeg2(format));
+            if (context == 0) throw new DecoderException("无法初始化视频软解器");
             for (int i = 0; i < 8; i++) availableInputs.add(
                     new DecoderInputBuffer(DecoderInputBuffer.BUFFER_REPLACEMENT_MODE_DIRECT));
             worker = new Thread(this::run, "WatchTvAvcDecoder");
             worker.start();
         }
 
-        @Override public String getName() { return "FFmpeg H.264"; }
+        @Override public String getName() { return "FFmpeg video"; }
 
         @Override public void setOutputStartTimeUs(long timeUs) {
             synchronized (lock) { outputStartUs = timeUs; }
@@ -271,17 +290,17 @@ public final class SoftwareAvcRenderer extends DecoderVideoRenderer {
                             activeGeneration = inputGeneration;
                         }
                         ByteBuffer data = input.data;
-                        if (input.isEncrypted()) throw new DecoderException("H.264 软解不支持加密样本");
+                        if (input.isEncrypted()) throw new DecoderException("视频软解不支持加密样本");
                         code = end ? sendPacket(context, null, 0, 0, 0)
                                 : data == null || !data.hasRemaining() ? 0
                                 : sendPacket(context, data, data.position(), data.remaining(), input.timeUs);
                     } finally {
                         synchronized (lock) { recycleInput(input); }
                     }
-                    if (code < 0) throw new DecoderException("H.264 软解输入失败（" + code + "）");
+                    if (code < 0) throw new DecoderException("视频软解输入失败（" + code + "）");
                     while (true) {
                         long handle = receiveFrame(context, frameInfo);
-                        if (handle < 0) throw new DecoderException("H.264 软解输出失败（" + handle + "）");
+                        if (handle < 0) throw new DecoderException("视频软解输出失败（" + handle + "）");
                         if (handle == 0) {
                             if (end) publish(0, frameInfo, inputGeneration);
                             break;
@@ -332,7 +351,7 @@ public final class SoftwareAvcRenderer extends DecoderVideoRenderer {
         }
     }
 
-    private static native long openDecoder(byte[] configuration);
+    private static native long openDecoder(byte[] configuration, boolean mpeg2);
     private static native void closeDecoder(long context);
     private static native void flushDecoder(long context);
     private static native int sendPacket(long context, ByteBuffer data, int offset, int size, long timeUs);

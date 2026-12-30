@@ -16,12 +16,18 @@ internal class VodOutput(private val player: ExoPlayer) : TextureView.SurfaceTex
     private var output: Surface? = null
     private var attached = false
     private var released = false
+    private var waiting: TextureView? = null
 
     fun attach(view: PlayerView) {
         val frame = view.findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame)
         val video = TextureView(view.context)
         video.surfaceTextureListener = this
-        if (!attached) texture?.let {
+        // Compose can attach the full-screen host one frame before removing the preview.
+        // Keep it out of rendering until the previous TextureView detaches its GL context.
+        if (attached) {
+            video.visibility = android.view.View.GONE
+            waiting = video
+        } else texture?.let {
             video.setSurfaceTexture(it)
             attached = true
         }
@@ -46,12 +52,27 @@ internal class VodOutput(private val player: ExoPlayer) : TextureView.SurfaceTex
     override fun onSurfaceTextureDestroyed(current: SurfaceTexture): Boolean {
         if (texture !== current || released) return true
         attached = false
+        waiting?.let { next ->
+            next.post {
+                if (!released && waiting === next && !attached && next.isAttachedToWindow) {
+                    waiting = null
+                    next.setSurfaceTexture(current)
+                    attached = true
+                    next.visibility = android.view.View.VISIBLE
+                }
+            }
+        }
         return false
     }
     override fun onSurfaceTextureSizeChanged(current: SurfaceTexture, width: Int, height: Int) = Unit
     override fun onSurfaceTextureUpdated(current: SurfaceTexture) = Unit
 
+    fun detach(view: TextureView?) {
+        if (view === waiting) waiting = null
+    }
+
     fun release() {
+        waiting = null
         released = true
         output?.release()
         if (!attached) texture?.release()

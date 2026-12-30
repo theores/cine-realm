@@ -162,6 +162,39 @@ class V3InteractionTest {
         }
     }
 
+    @Config(qualifiers = "w960dp-h540dp-land-mdpi")
+    @Test fun tvLibraryCanvasEntersNearestPosterAndCrossesPageBreaks() {
+        lateinit var input: InputModeManager
+        var chosen = ""
+        var size by mutableIntStateOf(24)
+        var loads = 0
+        compose.setContent {
+            input = LocalInputModeManager.current
+            val page = MoviePage(List(size) { Movie("p$it", "影片$it") }, current = size/24, pageCount = 4,
+                filters = mapOf("sort" to listOf(FilterOption("最近更新","time"), FilterOption("评分","score")),
+                    "language" to listOf(FilterOption("中文","zh"))))
+            val state = AppState(screen = com.watchtv.Screen.LIBRARY, categories = listOf(Category("1","电影")), category = "1", page = page)
+            WatchTheme { CompositionLocalProvider(LocalTvMode provides true, LocalCompactHome provides true,
+                LocalWideMode provides true, LocalStudioScale provides .5f) {
+                Box(Modifier.requiredSize(960.dp,540.dp)) {
+                    StudioLibraryContent(state, {}, {_,_->}, { chosen = it.id }, { loads++; size += 24 }, {})
+                }
+            } }
+        }
+        compose.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
+        val start = compose.onNodeWithText("默认")
+        start.performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+            .performKeyInput { pressKey(Key.DirectionDown) }
+        fun poster(index: Int) = compose.onNodeWithContentDescription("影片$index").assertIsFocused()
+        poster(0).performKeyInput { pressKey(Key.DirectionUp) }
+        start.assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+        poster(0).performKeyInput { repeat(4) { pressKey(Key.DirectionRight) } }
+        poster(4).performKeyInput { repeat(4) { pressKey(Key.DirectionDown) } }
+        poster(24).performKeyInput { repeat(5) { pressKey(Key.DirectionDown) } }
+        poster(49).performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.runOnIdle { assertEquals("p49",chosen); assertEquals(2,loads) }
+    }
+
     @Test fun tvLibraryFastTraversalKeepsColumnAndNeverLeaksIntoRail() {
         val model = com.watchtv.AppViewModel(RuntimeEnvironment.getApplication(), false)
         val state = AppState(screen = com.watchtv.Screen.LIBRARY, autoLoad = false,

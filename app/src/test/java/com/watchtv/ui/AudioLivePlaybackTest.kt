@@ -282,6 +282,15 @@ class AudioLivePlaybackTest {
         }
     }
 
+    @Test fun mpeg2BroadcastFallbackIsSeparateFromAvc() {
+        val broadcast = Format.Builder().setSampleMimeType(MimeTypes.VIDEO_MPEG2)
+            .setWidth(720).setHeight(576).setFrameRate(25f).build()
+        assertTrue(SoftwareAvcRenderer.supportsMpeg2(broadcast))
+        assertFalse(SoftwareAvcRenderer.supportsClearAvc(broadcast))
+        assertFalse(SoftwareAvcRenderer.supportsMpeg2(broadcast.buildUpon().setWidth(4096).build()))
+        assertFalse(SoftwareAvcRenderer.supportsMpeg2(broadcast.buildUpon().setSampleMimeType(MimeTypes.VIDEO_H265).build()))
+    }
+
     @Test fun audioOnlyAndUnsupportedTracksAreNotConfusedWithMutedValidVideo() {
         fun group(mime: String, support: Int) = Tracks.Group(TrackGroup("track-$mime", Format.Builder().setSampleMimeType(mime).build()),
             false, intArrayOf(support), booleanArrayOf(support == C.FORMAT_HANDLED))

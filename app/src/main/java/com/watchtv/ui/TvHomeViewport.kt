@@ -544,6 +544,54 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         strip(0,banners,edgeY-188)
     }
 
+    private fun Canvas.card(m: Movie, x: Float, y: Float, banner: Boolean) {
+        val w = if (banner) 284f else 239f
+        val h = if (banner) 160f else 352f
+        val card = cardData(m)
+        val key = if (banner) card.wide else card.poster
+        visible.add(key)
+        val cover = if (key.first.isEmpty()) null else request(key)
+        val bitmap = (cover?.image as? android.graphics.drawable.BitmapDrawable)?.bitmap
+        save()
+        translate(x,y)
+        paint.alpha = 255
+        paint.isFilterBitmap = true
+        if (bitmap != null) {
+            // Draw the center crop in a single rounded primitive, avoiding per-card stencil clips.
+            val shader = cover.shader ?: BitmapShader(bitmap,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP).also {
+                val scale = max(w/bitmap.width,h/bitmap.height)
+                cropMatrix.setScale(scale,scale)
+                cropMatrix.postTranslate((w-bitmap.width*scale)/2,(h-bitmap.height*scale)/2)
+                it.setLocalMatrix(cropMatrix)
+                cover.shader = it
+            }
+            paint.shader = shader
+            drawRoundRect(0f,0f,w,h,13f,13f,paint)
+        } else photo(cover?.image,0f,0f,w,h,13f)
+        paint.shader = if (banner) wideScrim else tallScrim
+        drawRoundRect(0f,h * .34f,w,h,13f,13f,paint)
+        paint.shader = null
+        restore()
+        label(m.name,x+14,y+h-if(banner) 16 else 48,if(banner) 22f else 25f,w-28,bold=true)
+        if (!banner) {
+            label(m.subTitle.ifBlank { m.category },x+14,y+h-16,20f,w-89,muted)
+            label(m.year,x+w-64,y+h-16,20f,56f,muted)
+            if (m.score.isNotBlank()) {
+                paint.color = 0xffffc235.toInt()
+                drawRoundRect(x+w-64,y+12,x+w-10,y+46,9f,9f,paint)
+                label(m.score,x+w-56,y+37,21f,45f,Color.BLACK,true)
+            }
+            val badge = card.badge
+            if (badge.isNotBlank()) {
+                text.textSize = 19f
+                val bw = min(w-92,text.measureText(badge)+23)
+                paint.color = 0xce090b11.toInt()
+                drawRoundRect(x+10,y+12,x+10+bw,y+46,9f,9f,paint)
+                label(badge,x+19,y+36,19f,bw-15)
+            }
+        }
+    }
+
     private fun Canvas.strip(line: Int, items: List<Movie>, y: Float) {
         val banner = line == 0
         val w = if (banner) 284f else 239f
@@ -568,50 +616,7 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
                 val scale = 1f + amount * (if (banner) .06f else .085f)
                 scale(scale, scale, x+w/2, y+h/2)
             }
-            val m = items[i]
-            val card = cardData(m)
-            val key = if (banner) card.wide else card.poster
-            visible.add(key)
-            val cover = if (key.first.isEmpty()) null else request(key)
-            val bitmap = (cover?.image as? android.graphics.drawable.BitmapDrawable)?.bitmap
-            save()
-            translate(x,y)
-            paint.alpha = 255
-            paint.isFilterBitmap = true
-            if (bitmap != null) {
-                // Draw the center crop in a single rounded primitive, avoiding per-card stencil clips.
-                val shader = cover.shader ?: BitmapShader(bitmap,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP).also {
-                    val scale = max(w/bitmap.width,h/bitmap.height)
-                    cropMatrix.setScale(scale,scale)
-                    cropMatrix.postTranslate((w-bitmap.width*scale)/2,(h-bitmap.height*scale)/2)
-                    it.setLocalMatrix(cropMatrix)
-                    cover.shader = it
-                }
-                paint.shader = shader
-                drawRoundRect(0f,0f,w,h,13f,13f,paint)
-            } else photo(cover?.image,0f,0f,w,h,13f)
-            paint.shader = if (banner) wideScrim else tallScrim
-            drawRoundRect(0f,0f,w,h,13f,13f,paint)
-            paint.shader = null
-            restore()
-            label(m.name,x+14,y+h-if(banner) 16 else 48,if(banner) 22f else 25f,w-28,bold=true)
-            if (!banner) {
-                label(m.subTitle.ifBlank { m.category },x+14,y+h-16,20f,w-89,muted)
-                label(m.year,x+w-64,y+h-16,20f,56f,muted)
-                if (m.score.isNotBlank()) {
-                    paint.color = 0xffffc235.toInt()
-                    drawRoundRect(x+w-64,y+12,x+w-10,y+46,9f,9f,paint)
-                    label(m.score,x+w-56,y+37,21f,45f,Color.BLACK,true)
-                }
-                val badge = card.badge
-                if (badge.isNotBlank()) {
-                    text.textSize = 19f
-                    val bw = min(w-92,text.measureText(badge)+23)
-                    paint.color = 0xce090b11.toInt()
-                    drawRoundRect(x+10,y+12,x+10+bw,y+46,9f,9f,paint)
-                    label(badge,x+19,y+36,19f,bw-15)
-                }
-            }
+            card(items[i], x, y, banner)
             if (amount > 0f) restore()
         }
         if (highlight && line == row && !more) {
@@ -677,7 +682,65 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         return true
     }
 
+    // The library has one focus owner. Painting a new row does not create or
+    // dispose any Compose focus targets, even while a key is held down.
+    var library: TvGridController? = null
+
+    private fun drawLibrary(canvas: Canvas, grid: TvGridController) {
+        val now = android.os.SystemClock.uptimeMillis()
+        val scale = width / TvGridController.WIDTH
+        val offset = grid.scroll.sample(now)
+        val top = (grid.header - offset) / scale + 22f
+        grid.updateHeader(offset.roundToInt())
+        visible.clear()
+        canvas.save()
+        canvas.scale(scale,scale)
+        val first = max(0, floor(-top / TvGridController.ROW).toInt())
+        val last = min(grid.movies.lastIndex / 5, floor((height / scale - top) / TvGridController.ROW).toInt())
+        val focus = if (grid.hasFocus) grid.index else -1
+        for (r in first..last) {
+            val y = top + r * TvGridController.ROW
+            for (c in 0..4) {
+                val i = r * 5 + c
+                if (i in grid.movies.indices && i != focus)
+                    canvas.card(grid.movies[i], 17f+c*272f, y, false)
+            }
+        }
+        if (focus in grid.movies.indices) {
+            val x = 17f + focus % 5 * 272f
+            val y = top + focus / 5 * TvGridController.ROW
+            val amount = 1f + .09f * grid.zoom.sample(now)
+            canvas.save()
+            canvas.scale(amount, amount, x+119.5f, y+176f)
+            canvas.card(grid.movies[focus],x,y,false)
+            canvas.ring(x,y,239f,352f,13f)
+            canvas.restore()
+        }
+        canvas.restore()
+        // Keep the previous row warm. Stage the next row one request per idle
+        // frame so a Down press doesn't have to start five loads during zoom.
+        if (running && grid.movies.isNotEmpty()) {
+            var queued = false
+            for (i in max(0, (first - 1) * 5) until first * 5) {
+                if (i in grid.movies.indices) visible.add(cardData(grid.movies[i]).poster)
+            }
+            for (i in (last + 1) * 5 until min(grid.movies.size, (last + 2) * 5)) {
+                val key = cardData(grid.movies[i]).poster
+                if (key.first.isEmpty()) continue
+                visible.add(key)
+                if (!queued && !grid.scroll.moving(now) && !art.containsKey(key)) {
+                    request(key)
+                    queued = true
+                    postInvalidateOnAnimation()
+                }
+            }
+        }
+        trimPosters()
+        if (grid.scroll.moving(now) || grid.zoom.moving(now)) postInvalidateOnAnimation()
+    }
+
     override fun onDraw(canvas: Canvas) {
+        library?.let { drawLibrary(canvas, it); return }
         if (banners.isEmpty()) return
         canvas.save()
         canvas.scale(unit,unit)
@@ -722,6 +785,10 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         }
         canvas.restore()
         if (scroll >= 0f) { backdrop = null; backdropKey = null }
+        trimPosters()
+    }
+
+    private fun trimPosters() {
         retried.retainAll(visible)
         val iterator = art.iterator()
         while (iterator.hasNext()) {
