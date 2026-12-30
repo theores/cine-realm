@@ -41,6 +41,7 @@ internal fun playbackDataSourceFactory(context: Context, meter: PlaybackTraffic?
     DefaultDataSource.Factory(context, OkHttpDataSource.Factory(SourceTls.mediaClient).setUserAgent(ImagePolicy.USER_AGENT))
         .apply { if (meter != null) setTransferListener(meter) }
 
+@androidx.annotation.OptIn(UnstableApi::class)
 internal class PlaybackTraffic : androidx.media3.datasource.TransferListener {
     private val total = java.util.concurrent.atomic.AtomicLong()
     fun bytes() = total.get()

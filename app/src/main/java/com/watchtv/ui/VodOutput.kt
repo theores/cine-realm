@@ -10,6 +10,7 @@ import androidx.media3.ui.PlayerView
 
 // The decoder owns one output across the two landscape layouts. A TextureView
 // only borrows it while attached. Switching pages must not stop the codec on API 21.
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class VodOutput(private val player: ExoPlayer) : TextureView.SurfaceTextureListener {
     private var texture: SurfaceTexture? = null
     private var output: Surface? = null

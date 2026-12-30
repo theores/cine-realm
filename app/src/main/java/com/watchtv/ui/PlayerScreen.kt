@@ -463,6 +463,7 @@ internal fun playerOverlay(
 
 private const val TvPlaybackExitMillis = 2_000L
 
+@OptIn(UnstableApi::class)
 private fun PlayerView.playbackTexture(retained: Boolean): android.view.TextureView? =
     (if (retained) findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame).getChildAt(0)
         else videoSurfaceView) as? android.view.TextureView
