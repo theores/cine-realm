@@ -135,7 +135,8 @@ class EcoHubApi(
         resolvePage(EcoParser.page(result))
     }
     suspend fun filter(category: String, page: Int = 1, filters: Map<String, String> = emptyMap()): MoviePage = withContext(Dispatchers.Default) {
-        resolvePage(EcoParser.page(get(endpoint("films/filter", "filmClassifySearch"), filters.mapKeys { (key, _) -> if (config.protocol >= 3) key.lowercase() else key.replaceFirstChar(Char::uppercaseChar) } + mapOf((if (config.protocol >= 3) "pid" else "Pid") to category, "current" to "$page", "pageSize" to "24")) as JSONObject))
+        val order = if (filters.keys.any { it.equals("sort", true) }) filters else filters + ("sort" to "score")
+        resolvePage(EcoParser.page(get(endpoint("films/filter", "filmClassifySearch"), order.mapKeys { (key, _) -> if (config.protocol >= 3) key.lowercase() else key.replaceFirstChar(Char::uppercaseChar) } + mapOf((if (config.protocol >= 3) "pid" else "Pid") to category, "current" to "$page", "pageSize" to "24")) as JSONObject))
     }
 
     suspend fun play(id: String, line: String = "", episode: Int = 0): PlayInfo = withContext(Dispatchers.Default) {

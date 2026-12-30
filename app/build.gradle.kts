@@ -6,6 +6,23 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Resolve the same SDK jars used by Robolectric 4.14.1 before starting the test JVM.
+// Both CI and release use Gradle's dependency cache and retries instead of fetching
+// Maven artifacts in the middle of a test. Keep this list in sync with @Config SDKs.
+// Keep each API in its own configuration so version conflict resolution cannot
+// discard the older platform jars in favour of API 35.
+val ciAndroidJars = listOf("5.0.2_r3-robolectric-r0-i7", "9-robolectric-4913185-2-i7",
+    "13-robolectric-9030017-i7", "15-robolectric-12650502-i7").map { sdk ->
+    configurations.detachedConfiguration(
+        dependencies.create("org.robolectric:android-all-instrumented:$sdk@jar")
+    ).apply { isTransitive = false }
+}
+val robolectricDir = layout.buildDirectory.dir("robolectric-sdks")
+val prepareTestSdks by tasks.registering(Sync::class) {
+    from(ciAndroidJars)
+    into(robolectricDir)
+}
+
 val packagedAssets = layout.buildDirectory.dir("generated/packagedAssets")
 val preparePackagedAssets by tasks.registering(Sync::class) {
     from("src/main/assets")
@@ -61,6 +78,10 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.systemProperty("roborazzi.test.record", providers.gradleProperty("recordDesign").orElse("false").get())
+            if (providers.environmentVariable("GITHUB_ACTIONS").orNull == "true") {
+                it.dependsOn(prepareTestSdks)
+                it.systemProperty("robolectric.dependency.dir", robolectricDir.get().asFile.absolutePath)
+            }
             it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
             if (!providers.gradleProperty("recordDesign").orElse("false").get().toBoolean()) it.exclude("**/DesignSnapshotTest*")
             it.jvmArgs("--add-opens=java.base/java.lang=ALL-UNNAMED", "--add-opens=java.base/java.util=ALL-UNNAMED")

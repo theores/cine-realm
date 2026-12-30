@@ -40,6 +40,13 @@ import kotlinx.coroutines.launch
 internal fun playbackDataSourceFactory(context: Context): DefaultDataSource.Factory =
     DefaultDataSource.Factory(context, OkHttpDataSource.Factory(SourceTls.mediaClient).setUserAgent(ImagePolicy.USER_AGENT))
 
+internal fun playbackItem(info: PlayInfo): MediaItem {
+    if (!info.isLive) return MediaItem.fromUri(info.url)
+    // Leave headroom behind the live edge for segment jitter. Media3 clamps this to the window.
+    return MediaItem.Builder().setUri(info.url).setLiveConfiguration(MediaItem.LiveConfiguration.Builder()
+        .setTargetOffsetMs(14_000L).setMaxPlaybackSpeed(1f).build()).build()
+}
+
 internal fun playbackFailureReason(errorCode: Int): String = when (errorCode) {
     PlaybackException.ERROR_CODE_DECODER_INIT_FAILED -> "解码器启动失败"
     PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED -> "无法读取设备解码器信息"
@@ -87,6 +94,12 @@ class PlaybackSession(context: Context, val info: PlayInfo, resumeMs: Long, star
     val player = ExoPlayer.Builder(context, PlaybackRenderersFactory(context, audioDecoderMode, softwareAvc))
         .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
         .apply {
+            if (info.isLive) {
+                setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(15_000, 36_000, 3_000, 6_000)
+                    .setPrioritizeTimeOverSizeThresholds(true)
+                    .build())
+            }
             if (softwareAvc) {
                 // 同一媒体有低清轨道时优先降低解码开销，只有高规格轨道时仍允许播放。
                 setTrackSelector(DefaultTrackSelector(context).apply {
@@ -97,7 +110,7 @@ class PlaybackSession(context: Context, val info: PlayInfo, resumeMs: Long, star
         .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(playbackDataSourceFactory(context))).build().apply {
         setAudioAttributes(AudioAttributes.DEFAULT, true)
         setHandleAudioBecomingNoisy(true)
-        setMediaItem(MediaItem.fromUri(info.url))
+        setMediaItem(playbackItem(info))
         if (info.isLive) seekToDefaultPosition() else seekTo(resumeMs.coerceAtLeast(0))
         setPlaybackSpeed(if (info.isLive) 1f else snapshot?.speed ?: 1f)
         volume = if (snapshot?.muted == true) 0f else snapshot?.volume ?: 1f
@@ -212,6 +225,7 @@ class PlaybackSession(context: Context, val info: PlayInfo, resumeMs: Long, star
     }
     var gestureHint by mutableStateOf("")
     var videoAspectRatio by mutableStateOf<Float?>(null)
+    internal val startedAtBeginning = resumeMs <= 0L
     internal var danmakuIntroShown = false
     var danmakuEnabled by mutableStateOf(danmakuPreset?.enabled ?: snapshot?.danmakuEnabled ?: true)
     var danmakuOpacity by mutableFloatStateOf(danmakuPreset?.opacity ?: snapshot?.danmakuOpacity ?: .8f)

@@ -136,11 +136,18 @@ internal fun StudioTvSearchContent(state: AppState, onSearch: (String, String) -
     LaunchedEffect(signature) { if (previous != signature) { grid.scrollToItem(0); previous = signature } }
     PageReselectEffect { animated -> if (animated) grid.animateScrollToItem(0) else grid.scrollToItem(0) }
     if (ready) AutoPageOnEnd(state, "${state.server}|search|$signature", grid, onMore)
+    val shell = LocalT9Visible.current
+    if (pageActive && openedGroup != null) DisposableEffect(shell) {
+        shell?.value = true
+        onDispose { shell?.value = false }
+    }
     BoxWithConstraints(Modifier.fillMaxSize().testTag("tv-search-stage")) {
         val top = if (LocalRailSpace.current > 0.dp) (80 * LocalStudioScale.current).dp else 0.dp
         val verticalScale = (maxHeight - top * 2).value.coerceAtLeast(1f) / 900f
         val unit = minOf(LocalStudioScale.current, if (tv) verticalScale else verticalScale.coerceAtLeast(.36f))
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy((40 * unit).dp)) {
+        val gutter = if (LocalRailSpace.current > 0.dp) widePageGutter(LocalStudioScale.current) else 0.dp
+        Row(Modifier.fillMaxSize().padding(start = LocalRailSpace.current + gutter, end = gutter),
+            horizontalArrangement = Arrangement.spacedBy((40 * unit).dp)) {
             Column(Modifier.padding(vertical = top).width((544 * unit).dp).fillMaxHeight().testTag("tv-search-input")
                 .background(Brush.horizontalGradient(listOf(Color(0x292c405a), Color.Transparent)))
                 .padding(horizontal = (12 * unit).dp).focusGroup(),
@@ -281,7 +288,7 @@ private fun T9CharacterPicker(group: String, onDismiss: () -> Unit, onCharacter:
     }
     BackHandler(onBack = dismiss)
     Box(Modifier.fillMaxSize().zIndex(100f), contentAlignment = Alignment.Center) {
-        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .57f)).dismissOnBackdrop(dismiss))
+        Box(Modifier.matchParentSize().testTag("t9-scrim").background(Color.Black.copy(alpha = .57f)).dismissOnBackdrop(dismiss))
         var centerFocused by remember { mutableStateOf(false) }
         Column(Modifier.focusProperties { onExit = { if (!closing) cancelFocusChange() } }.focusGroup().pointerInput(Unit) {
             awaitPointerEventScope { while (true) awaitPointerEvent() }

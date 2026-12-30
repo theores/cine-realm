@@ -26,11 +26,14 @@ internal class DanmakuTimeline(private val comments: List<DanmakuComment>, priva
     private var previousTime: Long? = null
     private var previousDensity = 1f
     private var lastEntry: Long? = null
-    private var introUntil = Long.MIN_VALUE
+    private var leadDue = Long.MAX_VALUE
+    private var leadEntering = false
+    private val random = kotlin.random.Random(comments.size)
+    private var spacing = 1f
     private var introduction: RunningDanmaku? = null
     private var densityCredit = 1f
     private var viewport = IntSize.Zero
-    fun resetPosition() { previousTime = null }
+    fun resetPosition() { previousTime = null; announce = false; leadDue = Long.MAX_VALUE }
 
     private fun firstAt(timeMs: Long): Int {
         var low = 0
@@ -49,7 +52,7 @@ internal class DanmakuTimeline(private val comments: List<DanmakuComment>, priva
         val reset = previous == null || timeMs < previous || timeMs - previous > 1_500 || viewport != size
         previousTime = timeMs
         viewport = size
-        if (!reset && active.isEmpty() && (nextIndex == comments.size || comments[nextIndex].timeMs > timeMs)) return
+        if (!reset && timeMs < leadDue && active.isEmpty() && (nextIndex == comments.size || comments[nextIndex].timeMs > timeMs)) return
         // Normal now equals the old 0.75x setting. Fixed and rolling comments scale together.
         val rate = speed.coerceIn(.5f, 1.5f) * .5625f
         val velocity = (size.width + 160f) / 7f * rate
@@ -60,16 +63,16 @@ internal class DanmakuTimeline(private val comments: List<DanmakuComment>, priva
             active.clear()
             densityCredit = 1f
             lastEntry = null
-            introUntil = Long.MIN_VALUE
+            leadEntering = false
+            leadDue = Long.MAX_VALUE
             introduction = null
             // A late response must not reconstruct a screen full of past comments.
             nextIndex = firstAt(timeMs - if (announce) 300L else 2_000L)
-            if (announce && comments.isNotEmpty()) {
-                announce = false
-                val lead = DanmakuComment(timeMs, "${comments.size}条弹幕来袭", 0xFFB8E5FF)
-                active += RunningDanmaku(lead, size.width.toFloat(), 0f, measure(lead.text), font, rowHeight, 0f).also { introduction = it }
-                introUntil = timeMs + 950L
+            val first = comments.firstOrNull()?.timeMs
+            if (announce && first != null && timeMs <= first) {
+                leadDue = first - 2_500L
             }
+            announce = false
         } else {
             val delta = (timeMs - previous!!).toFloat()
             active.forEachIndexed { index, item ->
@@ -82,7 +85,18 @@ internal class DanmakuTimeline(private val comments: List<DanmakuComment>, priva
             active.removeAll { it.fadeMs <= 0 || if (it.comment.mode == 0) it.x + it.width < 0 else it.remainingMs <= 0 }
         }
         previousDensity = frequency
-        if (timeMs < introUntil || nextIndex >= comments.size || comments[nextIndex].timeMs > timeMs) return
+        if (leadDue != Long.MAX_VALUE && timeMs >= leadDue) {
+            leadDue = Long.MAX_VALUE
+            val lead = DanmakuComment(timeMs, "( •̀ᴗ•́ )و  ${comments.size}条弹幕来袭", 0xFFFFDB75)
+            val width = measure(lead.text)
+            val greeting = RunningDanmaku(lead, size.width.toFloat(), 0f, width, font, rowHeight, 0f)
+            introduction = greeting
+            active += greeting
+            leadEntering = true
+        }
+        // Let the entire greeting clear the entry edge, including after a speed change.
+        if (leadEntering && introduction?.let { it.x + it.width + font > size.width } == true) return
+        if (nextIndex >= comments.size || comments[nextIndex].timeMs > timeMs) return
         val count = if (introduction != null && active.firstOrNull() === introduction) active.size - 1 else active.size
         if (count >= capacity) return
 
@@ -90,9 +104,10 @@ internal class DanmakuTimeline(private val comments: List<DanmakuComment>, priva
         // saturates every lane on busy feeds. Never replay a backlog after lowering density.
         val travelMs = (size.width + font * 6f) / velocity * 1000f
         val interval = (travelMs * (1f - frequency) / (rows * 3f * frequency)).coerceIn(60f, 330f / frequency)
-        if (lastEntry?.let { timeMs - it < interval } == true) return
+        val delay = (interval * spacing).coerceIn(60f, 330f / frequency)
+        if (lastEntry?.let { timeMs - it < delay } == true) return
         val gap = maxOf(font * 1.25f, size.width * .24f * (1f - frequency))
-        if (comments[nextIndex].timeMs < timeMs - 2_000L) nextIndex = firstAt(timeMs - 2_000L)
+        if (!leadEntering && comments[nextIndex].timeMs < timeMs - 2_000L) nextIndex = firstAt(timeMs - 2_000L)
         while (nextIndex < comments.size && comments[nextIndex].timeMs <= timeMs) {
             val comment = comments[nextIndex++]
             if (densityCredit < 1f) {
@@ -102,8 +117,16 @@ internal class DanmakuTimeline(private val comments: List<DanmakuComment>, priva
             densityCredit -= 1f
             val elapsed = if (reset) (timeMs - comment.timeMs).toFloat() else 0f
             val x = size.width - velocity * elapsed / 1000f
-            val candidates = if (comment.mode == 2) rows - 1 downTo 0 else 0 until rows
-            val row = candidates.firstOrNull { candidate ->
+            // Vary the first lane to try, without relaxing collision or density limits.
+            val startRow = when {
+                comment.mode == 2 -> rows - 1
+                comment.mode != 0 || rows == 1 || active.isEmpty() -> 0
+                active.none { it.y == 0f && it.x + it.width + gap > x } -> 0
+                else -> random.nextInt(1, minOf(rows, 5))
+            }
+            fun candidateAt(i: Int) = if (comment.mode == 2) startRow - i else (startRow + i) % rows
+            val slot = (0 until rows).firstOrNull {
+                val candidate = candidateAt(it)
                 val top = candidate * rowHeight
                 active.none { item ->
                     top < item.y + item.height && item.y < top + rowHeight &&
@@ -115,9 +138,12 @@ internal class DanmakuTimeline(private val comments: List<DanmakuComment>, priva
                 if (comment.mode == 0) nextIndex = firstAt(timeMs + 1)
                 return
             }
+            val row = candidateAt(slot)
             val textWidth = measure(comment.text).coerceAtLeast(1f)
             val start = if (comment.mode == 0) x else (size.width - textWidth) / 2
             active += RunningDanmaku(comment, start, row * rowHeight, textWidth, font, rowHeight, 4_000 - elapsed * rate)
+            leadEntering = false
+            spacing = .72f + random.nextFloat() * .56f
             lastEntry = timeMs
             return
         }
@@ -134,7 +160,7 @@ fun DanmakuOverlay(session: PlaybackSession, comments: List<DanmakuComment>) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     val timeline = remember(comments, session) {
         val needsSort = (1 until comments.size).any { comments[it - 1].timeMs > comments[it].timeMs }
-        DanmakuTimeline(if (needsSort) comments.sortedBy { it.timeMs } else comments, announce = !session.danmakuIntroShown)
+        DanmakuTimeline(if (needsSort) comments.sortedBy { it.timeMs } else comments, announce = !session.danmakuIntroShown && session.startedAtBeginning)
     }
     var frame by remember(timeline) { mutableIntStateOf(0) }
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD } }
@@ -144,7 +170,7 @@ fun DanmakuOverlay(session: PlaybackSession, comments: List<DanmakuComment>) {
     LaunchedEffect(timeline, size, font, session.danmakuArea, session.danmakuSpeed, session.danmakuDensity,
         session.playing, session.buffering, session.danmakuOffsetMs, frozen) {
         if (frozen) return@LaunchedEffect
-        if (renderedSeek != session.seekRevision) {
+        if (renderedSeek != session.seekRevision || (session.seekRevision > 0 && !session.danmakuIntroShown)) {
             renderedSeek = session.seekRevision
             timeline.resetPosition()
         }

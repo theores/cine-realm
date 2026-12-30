@@ -79,6 +79,7 @@ fun PlayerScreen(
     lineProbes: Map<String, com.watchtv.data.ProbedLine> = emptyMap(), probingLines: Boolean = false,
     lineProbeEpisodes: Map<String, Int> = emptyMap(),
     embeddedBack: (() -> Unit)? = null,
+    directLive: Boolean = false,
 ) {
     val active = session ?: rememberPlaybackSession(info, resumeMs, autoNext, onSelect,
         onProgress = { _, position, duration -> onProgress(position, duration) }) ?: return
@@ -166,6 +167,8 @@ fun PlayerScreen(
             if (panelOpen) { panelOpen = false; closePanelRequests++ }
             revealedAt = null
             exitPressedAt = null
+        } else if (live && directLive) {
+            onBack()
         } else if (exitPressedAt?.let { now - it < TvPlaybackExitMillis } == true) {
             exitPressedAt = null
             persist()
@@ -326,7 +329,7 @@ fun PlayerScreen(
                 seeking = seekTarget != null, gesture = active.gestureHint.isNotEmpty(),
                 channel = !tvPlayer && pendingChannel != null, switchFailed = switchError != null,
                 casting = remoteCast, buffering = active.buffering,
-                liveStatus = live && (channelInfo || liveSwitchMessage.isNotBlank() || showControls))
+                liveStatus = live && (showControls || (!tvPlayer && liveSwitchMessage.isNotBlank())))
             val visibleError = failure.takeIf { overlay == PlayerOverlay.ERROR }
             val pausedCast = overlay == PlayerOverlay.CAST && embedded && !cast.state.playing
             val occupied = overlay != PlayerOverlay.NONE && !pausedCast
@@ -337,9 +340,13 @@ fun PlayerScreen(
                         Text("正在投屏 · " + cast.state.device?.name.orEmpty(), color = Color.White, fontSize = 14.sp)
                     }
                 } else {
+            // Keep TV video on the hardware surface while Compose redraws the controls.
+            // TextureView remains necessary for rounded previews and frame capture.
+            val surface = tvPlayer && (live || !preferences.seekPreviewEnabled)
+            key(surface) {
             AndroidView(
                 factory = { viewContext ->
-                    (LayoutInflater.from(viewContext).inflate(R.layout.player_view, null, false) as PlayerView).apply {
+                    (LayoutInflater.from(viewContext).inflate(if (surface) R.layout.player_surface else R.layout.player_view, null, false) as PlayerView).apply {
                         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                         useController = false
                         controllerAutoShow = false
@@ -354,8 +361,14 @@ fun PlayerScreen(
                 },
                 modifier = Modifier.fillMaxSize(),
                 onRelease = { if (active.previewSurface === it.videoSurfaceView) active.previewSurface = null; it.player = null; it.keepScreenOn = false },
-                update = { view -> view.player = player; view.resizeMode = ratio; view.keepScreenOn = playing; active.previewSurface = view.videoSurfaceView as? android.view.TextureView },
+                update = { view ->
+                    if (view.player !== player) view.player = player
+                    if (view.resizeMode != ratio) view.resizeMode = ratio
+                    if (view.keepScreenOn != playing) view.keepScreenOn = playing
+                    active.previewSurface = view.videoSurfaceView as? android.view.TextureView
+                },
             )
+            }
             }
             }
             if (!embedded && !live && !remoteCast) DanmakuOverlay(active, comments)
@@ -365,7 +378,7 @@ fun PlayerScreen(
                 lineProbeEpisodes = lineProbeEpisodes, onBack = embeddedBack, centerOccupied = occupied, displayError = visibleError)
             else if (!embedded) {
                 // HUD 隐藏时无需因进度轮询重新组合播放器和原生视频视图。
-                val timelineVisible = showControls || panelOpen || error != null
+                val timelineVisible = !live && (showControls || panelOpen || error != null)
                 val position = if (timelineVisible) active.scrubPosition ?: if (remoteCast) cast.state.positionMs else active.position else 0L
                 val duration = if (timelineVisible) (if (remoteCast) cast.state.durationMs else active.duration) else 0L
                 StudioPlayerChrome(info, position, duration, if (remoteCast) cast.state.playing else playing, speed, showControls, { if (tvPlayer) tvControls = it else controls = it }, visibleError,

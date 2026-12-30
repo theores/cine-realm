@@ -60,6 +60,7 @@ import com.watchtv.AppState
 import com.watchtv.AppViewModel
 import com.watchtv.Screen
 import com.watchtv.data.Movie
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import com.watchtv.data.PosterSize
 import com.watchtv.data.WatchRecord
 
@@ -193,9 +194,12 @@ private class LibraryFocusTargets(private val scope: CoroutineScope, private val
     var pending: Int? = null
         private set
     private var delivery: kotlinx.coroutines.Job? = null
+    var waiting: Pair<Int, Int>? = null
+    var focused = -1
 
     fun cancel() {
         delivery?.cancel()
+        waiting = null
         pending = null
     }
 
@@ -203,7 +207,8 @@ private class LibraryFocusTargets(private val scope: CoroutineScope, private val
     var layout: BeyondBoundsLayout? = null
 
     fun move(from: Int, to: Int) {
-        if (pending == null && cards[to]?.requestFocus() == true) return
+        waiting = null
+        if (pending == null && cards[to]?.requestFocus() == true && focused == to) return
         // Repeats may arrive before the next row has been placed. Base them on the
         // intended cell, then resolve the final destination once, on the next frame.
         pending = to
@@ -221,13 +226,19 @@ private class LibraryFocusTargets(private val scope: CoroutineScope, private val
         withFrameNanos { }
         while (true) {
             val goal = pending ?: return
-            if (cards[goal]?.requestFocus() != true && !placeRow(from, goal)) {
+            val accepted = cards[goal]?.requestFocus() == true || placeRow(from, goal)
+            if (accepted && focused != goal) withFrameNanos { }
+            if (pending != goal) continue
+            if (focused != goal) {
                 // A very long burst can exceed the grid's beyond-bounds window.
                 val item = goal + 1 // the filter header occupies index 0
                 if (item >= grid.layoutInfo.totalItemsCount) break
                 grid.scrollToItem(item)
-                withFrameNanos { }
-                if (pending == goal) cards[goal]?.requestFocus()
+                repeat(3) {
+                    withFrameNanos { }
+                    if (pending == goal && focused != goal) cards[goal]?.requestFocus()
+                    if (focused == goal && pending == goal) return
+                }
             }
             if (pending == goal) break
         }
@@ -271,6 +282,9 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
     if (state.page.filters.isNotEmpty()) SideEffect { savedFilters = state.page.filters }
     val available = state.page.filters.ifEmpty { savedFilters }
     val grid = rememberLazyGridState()
+    val wide = LocalWideMode.current
+    val columns = if (wide) 5 else 3
+    val directional = LocalTvMode.current || LocalRemoteControls.current
     PageReselectEffect { animated -> if (animated) grid.animateScrollToItem(0) else grid.scrollToItem(0) }
     val pageActive = LocalPageActive.current
     var requested by remember(pageActive) { mutableStateOf<String?>(null) }
@@ -286,26 +300,40 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
             previousQuery = query
         }
     }
+    fun requestNext() {
+        val key = "$query|${state.page.current}"
+        if (pageActive && state.autoLoad && !state.busy && state.pageError == null && state.error == null &&
+            state.page.current < state.page.pageCount && requested != key) {
+            requested = key
+            latestMore()
+        }
+    }
     LaunchedEffect(grid, previousQuery, state.server, state.category, state.filters, state.autoLoad, state.page.current, state.page.pageCount, state.busy, state.error, state.pageError, state.page.movies.size, pageActive) {
         if (!pageActive || !state.autoLoad || state.busy || state.pageError != null || state.error != null ||
             state.page.movies.isEmpty() || state.page.current >= state.page.pageCount) return@LaunchedEffect
-        val key = "$query|${state.page.current}"
+        // Fetch before the last two TV rows, including an incomplete final row.
+        val threshold = state.page.movies.size - if (directional) columns * 2 else 3
         snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }.collect { last ->
-            if (previousQuery == query && last >= state.page.movies.size - 3 && requested != key) {
-                requested = key
-                latestMore()
-            }
+            if (previousQuery == query && last >= threshold) requestNext()
         }
     }
-    val wide = LocalWideMode.current
     val unit = if (wide) LocalStudioScale.current else 1f
     val focusGutter = posterFocusGutter()
-    val columns = if (wide) 5 else 3
     val menu = LocalMenuFocus.current
     val scope = rememberCoroutineScope()
     val targets = if (LocalTvMode.current || LocalRemoteControls.current)
         remember(grid, query, columns) { LibraryFocusTargets(scope, grid) } else null
     DisposableEffect(targets, pageActive) { onDispose { targets?.cancel() } }
+    LaunchedEffect(targets, pageActive, state.page.movies.size, state.page.current, state.pageError, state.busy) {
+        val (from, to) = targets?.waiting ?: return@LaunchedEffect
+        if (!pageActive || state.pageError != null || state.error != null ||
+            (targets.focused != from && targets.pending != from)) {
+            targets.waiting = null
+        } else if (to < state.page.movies.size) {
+            targets.move(from, to)
+        } else if (state.page.current >= state.page.pageCount) targets.waiting = null
+        else requestNext()
+    }
     val boundary = if (targets == null) Modifier else Modifier.focusProperties {
         onExit = {
             when (requestedFocusDirection) {
@@ -331,7 +359,8 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
                         if (actual != null) {
                             val defaultName = if (key == "sort") actual.value.firstOrNull { it.value.isBlank() }?.name?.ifBlank { "默认" } ?: "默认" else "全部"
                             FilterRow(label, listOf("" to defaultName) + actual.value.filter { it.value.isNotBlank() }.distinctBy { it.value }.map { it.value to it.name },
-                                state.filters.entries.firstOrNull { it.key.equals(actual.key, true) }?.value.orEmpty(), wide, { onFilter(actual.key, it) })
+                                state.filters.entries.firstOrNull { it.key.equals(actual.key, true) }?.value
+                                    ?: if (key == "sort" && actual.value.any { it.value == "score" }) "score" else "", wide, { onFilter(actual.key, it) })
                         }
                     }
                     val extras = available.filterKeys { it.lowercase() !in listOf("area", "year", "sort") }
@@ -358,10 +387,14 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
                         onDispose { if (targets.cards[index] === target) targets.cards.remove(index) }
                     }
                     Modifier.modifierLocalConsumer { ModifierLocalBeyondBoundsLayout.current?.let { targets.layout = it } }
-                        .focusRequester(target).onPreviewKeyEvent { event ->
+                        .focusRequester(target).onFocusChanged {
+                            if (it.isFocused) targets.focused = index
+                            else if (targets.focused == index) targets.focused = -1
+                        }.onPreviewKeyEvent { event ->
                             if (event.type != KeyEventType.KeyDown || !pageActive) return@onPreviewKeyEvent false
                             val count = state.page.movies.size
                             val current = targets.pending ?: index
+                            if (event.key != Key.DirectionDown) targets.waiting = null
                             val column = current % columns
                             val next = when (event.key) {
                                 Key.DirectionLeft -> if (column > 0) current - 1 else {
@@ -373,6 +406,11 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
                                     else return@onPreviewKeyEvent true
                                 Key.DirectionUp -> if (current >= columns) current - columns else return@onPreviewKeyEvent targets.pending != null
                                 Key.DirectionDown -> if (current + columns < count) current + columns
+                                else if (state.page.current < state.page.pageCount && state.pageError == null && state.autoLoad) {
+                                    targets.waiting = current to current + columns
+                                    requestNext()
+                                    return@onPreviewKeyEvent true
+                                }
                                     else return@onPreviewKeyEvent current - column + columns < count || state.pageError == null
                                 else -> return@onPreviewKeyEvent false
                             }
@@ -423,7 +461,7 @@ private fun FilterRow(label: String, options: List<Pair<String, String>>, select
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: () -> Unit, onScan: () -> Unit = {},
-    onRemoveFavorite: ((Movie) -> Unit)? = null, onAccount: (com.watchtv.Screen) -> Unit = {}, retry: () -> Unit = {}, login: () -> Unit = {}) {
+    onRemoveFavorite: ((Movie) -> Unit)? = null, onAccount: (com.watchtv.Screen) -> Unit = {}, retry: () -> Unit = {}, channelOrigin: String? = null, signOut: (() -> Unit)? = null, login: () -> Unit = {}) {
     val edits = rememberCardEdits(state)
     val favorites = remember(state.favorites, edits.pending.toMap(), state.removingFavorites) {
         if (edits.pending.isEmpty() && state.removingFavorites.isEmpty()) state.favorites
@@ -431,6 +469,8 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
     }
     val updater = LocalUpdates.current
     var feedback by remember { mutableStateOf(false) }
+    var confirming by remember(state.viewer?.id) { mutableStateOf(false) }
+    val canSignOut = state.viewer != null && signOut != null
     val wide = LocalWideMode.current
     val horizontal = if (wide) posterFocusGutter() else 16.dp
     val profileList = rememberLazyListState()
@@ -438,7 +478,7 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
     val topFade = if (wide) Modifier else Modifier.background(Brush.verticalGradient(
         listOf(Color(0xff1c2941), Color.Transparent), endY = with(androidx.compose.ui.platform.LocalDensity.current) { 240.dp.toPx() }))
     Box(Modifier.fillMaxSize()) {
-    LazyColumn(Modifier.fillMaxSize().pageScroll().then(topFade),
+    LazyColumn(Modifier.fillMaxSize().testTag("profile-list").pageScroll().then(topFade),
         state = profileList, contentPadding = if (wide) PaddingValues(top = (80 * LocalStudioScale.current).dp, bottom = 24.dp) else PaddingValues(top = 16.dp, bottom = 96.dp)) {
         if (state.restoringViewer) item {
             Row(Modifier.fillMaxWidth().padding(horizontal = horizontal, vertical = 18.dp),
@@ -486,46 +526,42 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
             }
         }
         item {
-            val security: @Composable () -> Unit = {
-                StudioSection("账号与安全")
-                StudioGroup(Modifier.fillMaxWidth()) {
-                    ProfileRow("修改密码", "lock", Color(0xff3478f6)) { onAccount(com.watchtv.Screen.PASSWORD) }
-                    ProfileRow("登录设备", "devices", Color(0xff5856d6), false) { onAccount(com.watchtv.Screen.DEVICES) }
-                }
+            val signedIn = state.viewer != null
+            val update = updater?.state?.collectAsState()?.value
+            val updateLabel = when (update?.step) {
+                com.watchtv.data.Step.Checking -> "检查中…"
+                com.watchtv.data.Step.Paused -> "已暂停 ${update.progress}%"
+                com.watchtv.data.Step.Downloading -> "${update.progress}%"
+                com.watchtv.data.Step.Ready, com.watchtv.data.Step.Permission -> "新版本已就绪"
+                com.watchtv.data.Step.Available -> "新版 ${update.release?.version}"
+                com.watchtv.data.Step.Failed -> "重试"
+                else -> ""
             }
-            val app: @Composable () -> Unit = {
-                StudioSection("应用")
-                StudioGroup(Modifier.fillMaxWidth()) {
-                    ProfileRow("应用设置", "settings", Color(0xff707682), click = onSettings)
-                    val update = updater?.state?.collectAsState()?.value
-                    val updateLabel = when (update?.step) {
-                        com.watchtv.data.Step.Checking -> "检查中…"
-                        com.watchtv.data.Step.Paused -> "已暂停 ${update.progress}%"
-                        com.watchtv.data.Step.Downloading -> "${update.progress}%"
-                        com.watchtv.data.Step.Ready, com.watchtv.data.Step.Permission -> "新版本已就绪"
-                        com.watchtv.data.Step.Available -> "新版 ${update.release?.version}"
-                        com.watchtv.data.Step.Failed -> "重试"
-                        else -> ""
-                    }
-                    ProfileRow("检查更新", "refresh", StudioColors.Blue, value = updateLabel) { updater?.checkForUpdates(true) }
-                    ProfileRow("关于应用", "info", Color(0xff248b80), false, "v${com.watchtv.BuildConfig.VERSION_NAME}") { feedback = true }
+            val firstColumn: @Composable () -> Unit = {
+                if (signedIn) {
+                    ProfileRow("修改密码", "lock", Color(0xff3478f6)) { onAccount(Screen.PASSWORD) }
+                    ProfileRow("登录设备", "devices", Color(0xff5856d6)) { onAccount(Screen.DEVICES) }
                 }
+                ProfileRow("应用设置", "settings", Color(0xff707682), divider = !wide || !signedIn, click = onSettings)
+                if (!signedIn) ProfileRow("检查更新", "refresh", StudioColors.Blue, !wide, updateLabel) { updater?.checkForUpdates(true) }
+            }
+            val secondColumn: @Composable () -> Unit = {
+                if (signedIn) ProfileRow("检查更新", "refresh", StudioColors.Blue, value = updateLabel) { updater?.checkForUpdates(true) }
+                ProfileRow("关于应用", "info", Color(0xff248b80), canSignOut, "v${com.watchtv.BuildConfig.VERSION_NAME}") { feedback = true }
+                if (canSignOut) ProfileRow("退出登录", "power", Color(0xffd6484f), false,
+                    titleColor = Color(0xffff6961)) { confirming = true }
             }
             val inset = Modifier.fillMaxWidth().padding(horizontal = horizontal).padding(top = 24.dp)
-            if (wide && state.viewer != null) {
-                Row(inset, horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                    Column(Modifier.weight(1f)) { security() }
-                    Column(Modifier.weight(1f)) { app() }
-                }
-            } else Column(inset) {
-                if (state.viewer != null) {
-                    security()
-                    Spacer(Modifier.height(24.dp))
-                }
-                app()
+            if (wide) Row(inset, horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                StudioGroup(Modifier.weight(1f)) { firstColumn() }
+                StudioGroup(Modifier.weight(1f)) { secondColumn() }
+            } else StudioGroup(inset) {
+                firstColumn()
+                secondColumn()
             }
         }
     }
+    if (confirming && canSignOut) ConfirmExit("退出当前账号？", { confirming = false }, requireNotNull(signOut))
     RemovalNotice(edits, favorite = true)
     }
     if (feedback) StudioPopup("关于应用", { feedback = false }) {
@@ -533,6 +569,12 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
             BrandSignature(64.dp, stacked = true)
             Text("版本 ${com.watchtv.BuildConfig.VERSION_NAME}", Modifier.padding(vertical = 8.dp), color = StudioColors.Secondary)
+            if (channelOrigin != null) {
+                val domain by produceState("", channelOrigin) {
+                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { channelDomain(channelOrigin) }
+                }
+                if (domain.isNotBlank()) Text("服务器  $domain", Modifier.padding(bottom = 10.dp), color = StudioColors.Secondary, fontSize = 13.sp)
+            }
             Text("在手机、平板和电视上，随时接着看。", color = StudioColors.Primary, fontSize = 14.sp)
             Text("请仅播放您有权访问的内容。", Modifier.padding(vertical = 12.dp), color = StudioColors.Secondary, fontSize = 12.sp)
             AccountAction(if (licenses) "收起开源许可" else "开源许可", plain = true) { licenses = !licenses }
@@ -543,6 +585,11 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
             }
         }
     }
+}
+
+internal fun channelDomain(origin: String): String {
+    val url = origin.toHttpUrlOrNull() ?: return ""
+    return url.topPrivateDomain() ?: url.host
 }
 
 @Composable

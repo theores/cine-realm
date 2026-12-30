@@ -249,15 +249,20 @@ class DesignSnapshotTest {
         }
     }
     private val member = com.watchtv.data.Viewer(7, "alex", "海盐汽水", "alex@example.org", false)
+    @Test fun tabletHome() = capture("tablet-home", true, width = 1024, height = 768) {
+        CompositionLocalProvider(LocalTvMode provides false, LocalStudioScale provides (1024f/1920f)) {
+            TvShell(state, {}, {}, remoteControls = false) { HomeFeed(state, true, {}, {}, {}) }
+        }
+    }
     @Test fun mobileProfile() = capture("mobile-profile", false) {
-        MobileShell(Screen.MINE, {}, {}) { StudioProfileContent(state.copy(viewer=member, favorites = movies.take(4)), {}, {}, {}, onAccount = {}) }
+        MobileShell(Screen.MINE, {}, {}) { StudioProfileContent(state.copy(viewer=member, favorites = movies.take(4)), {}, {}, {}, onAccount = {}, signOut = {}) }
     }
     @Test fun accountEmpty() = capture("profile-empty", false) {
-        MobileShell(Screen.MINE, {}, {}) { StudioProfileContent(state.copy(viewer=member), {}, {}, {}, onAccount = {}) }
+        MobileShell(Screen.MINE, {}, {}) { StudioProfileContent(state.copy(viewer=member), {}, {}, {}, onAccount = {}, signOut = {}) }
     }
     @Test fun accountTv() = capture("profile-tv", true) {
         TvShell(state.copy(screen=Screen.MINE), {}, {}, remoteControls = false) {
-            StudioProfileContent(state.copy(viewer=member), {}, {}, {}, onAccount = {})
+            StudioProfileContent(state.copy(viewer=member), {}, {}, {}, onAccount = {}, signOut = {})
         }
     }
     @Test fun accountPassword() = capture("profile-password", false) {

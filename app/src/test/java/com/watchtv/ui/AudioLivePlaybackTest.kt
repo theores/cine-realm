@@ -133,6 +133,14 @@ class AudioLivePlaybackTest {
         owner.clear()
     }
 
+    @Test fun liveWindowKeepsJitterHeadroomWithoutAffectingOnDemand() {
+        val channel = live()
+        assertEquals(14_000L, playbackItem(channel).liveConfiguration.targetOffsetMs)
+        assertEquals(1f, playbackItem(channel).liveConfiguration.maxPlaybackSpeed)
+        val movie = channel.copy(movie = Movie("film", "电影"))
+        assertEquals(C.TIME_UNSET, playbackItem(movie).liveConfiguration.targetOffsetMs)
+    }
+
     @Test fun reportedLiveFailuresDriveSwitchingAndStopAfterLastLine() {
         val model = AppViewModel(RuntimeEnvironment.getApplication(), false)
         val owner = ViewModelStore().apply { put("model", model) }
@@ -212,8 +220,8 @@ class AudioLivePlaybackTest {
                 }
             } }
         }
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText("启动时全屏直播"))
-        compose.onNodeWithText("启动时全屏直播").performClick()
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("启动直达直播"))
+        compose.onNodeWithText("启动直达直播").performClick()
         compose.runOnIdle {
             assertTrue(model.state.value.startInLive)
             assertTrue(LocalStore(app).startInLive)

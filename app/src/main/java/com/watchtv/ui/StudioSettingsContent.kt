@@ -63,7 +63,7 @@ fun SettingsScreen(state: AppState, model: AppViewModel) {
     StudioSettingsContent(state,
         model::setDetailAutoPlay, model::setAutoNext, model::setAutoPreferLine, model::setPlayerClockMode,
         model::setAudioDecoderMode, model::setLiveAutoSwitch, model::clearPosterCache, model::updatePlayerPreferences, model::setVodAutoSwitch, model::setInteractionEffects,
-        onSignOut = { model.signOut() }, onStartInLive = model::setStartInLive)
+        onStartInLive = model::setStartInLive)
 }
 
 @Composable
@@ -72,7 +72,7 @@ fun StudioSettingsContent(state: AppState,
     onAutoPreferLine: (Boolean) -> Unit = {},
     onPlayerClockMode: (com.watchtv.data.PlayerClockMode) -> Unit = {},
     onAudioDecoderMode: (com.watchtv.data.AudioDecoderMode) -> Unit = {}, onLiveAutoSwitch: (Boolean) -> Unit = {},
-    onClearCache: suspend () -> Unit = {}, updatePreferences: ((PlayerPreferences) -> PlayerPreferences) -> Unit = {}, onVodAutoSwitch: (Boolean) -> Unit = {}, onInteractionEffects: (Boolean) -> Unit = {}, onSignOut: (() -> Unit)? = null,
+    onClearCache: suspend () -> Unit = {}, updatePreferences: ((PlayerPreferences) -> PlayerPreferences) -> Unit = {}, onVodAutoSwitch: (Boolean) -> Unit = {}, onInteractionEffects: (Boolean) -> Unit = {},
     onStartInLive: (Boolean) -> Unit = {}) {
     val preferences = state.playerPreferences
     var playerOptions by remember { mutableStateOf("") }
@@ -92,7 +92,7 @@ fun StudioSettingsContent(state: AppState,
             PreferenceSwitch("线路并发测速", "按响应速度排序，保留当前播放线路", state.autoPreferLine, onAutoPreferLine)
         } }
         item { StudioSection("直播"); StudioGroup(Modifier.fillMaxWidth()) {
-            PreferenceSwitch("启动时全屏直播", "续播上次频道，找不到时播放首个频道", state.startInLive, onStartInLive)
+            PreferenceSwitch("启动直达直播", "打开应用即全屏播放上次的频道，首次使用或频道失效时播放首个可用频道", state.startInLive, onStartInLive)
             PreferenceSwitch("直播自动切换线路", "播放失败、超时或无画面时尝试其他线路", state.liveAutoSwitch, onLiveAutoSwitch)
             ApplicationSettingRow("换台方向", preferences.channelDirection.label, divider = false) { playerOptions = "换台方向" }
         } }
@@ -113,13 +113,6 @@ fun StudioSettingsContent(state: AppState,
             }
             ApplicationSettingRow("清理缓存", state.cacheSizeBytes?.let { String.format(java.util.Locale.ROOT, "%.2f MB", it / 1_048_576.0) } ?: "…", divider = false, onClick = { clearCache = true })
         } }
-        if (state.viewer != null && onSignOut != null) item {
-            var confirming by remember { mutableStateOf(false) }
-            StudioGroup(Modifier.fillMaxWidth()) {
-                AccountAction("退出登录", Modifier.fillMaxWidth(), plain = true, danger = true) { confirming = true }
-            }
-            if (confirming) ConfirmExit("退出当前账号？", { confirming = false }, onSignOut)
-        }
     }
     when (playerOptions) {
         "视频解码方式" -> PreferenceOptions(playerOptions, VideoDecoderMode.entries, preferences.videoDecoder, { it.label }, { it.description }, closeOptions) {

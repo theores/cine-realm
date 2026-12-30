@@ -24,6 +24,12 @@ class AccountPanelTest {
     @get:Rule val compose = createComposeRule()
     private val user = Viewer(7,"ada","Ada","a@example.org",false)
 
+    @Test fun channelAboutUsesOnlyTheRegistrableDomain() {
+        assertEquals("example.co.uk", channelDomain("https://play.example.co.uk:8090/path?q=X"))
+        assertEquals("192.168.1.3", channelDomain("http://192.168.1.3:8080/"))
+        assertEquals("", channelDomain(""))
+    }
+
     @Test fun loginCodeHasIntegerModulesQuietZoneAndDecodesAtTvSizes() {
         val link = "https://example.org/cine-login.html#" + "0123456789ab".repeat(4)
         val raw = loginMatrix(link, 0)
@@ -405,9 +411,7 @@ class AccountPanelTest {
             assertEquals(added.copy(name = "Refreshed"), model.state.value.favorites.first())
             assertFalse(seen.contains("films/play-info"))
             val checks = seen.count { it == "config/basic" }
-            compose.runOnIdle { model.navigate(com.watchtv.Screen.SETTINGS) }
-            compose.waitForIdle()
-            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("退出登录"))
+            compose.onNodeWithTag("profile-list").performScrollToNode(hasText("退出登录"))
             compose.onNodeWithText("退出登录").performClick()
             compose.onNodeWithText("确认退出").performClick()
             compose.waitUntil(5000) { compose.waitForIdle(); model.state.value.screen == com.watchtv.Screen.SETUP }

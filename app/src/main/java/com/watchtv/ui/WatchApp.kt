@@ -215,7 +215,14 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
                 val active = page.key == route
                 if (active) SideEffect { snapshots[page.key] = state }
                 // A disposed page must never register the incoming page's saveable key.
-                val snapshot = if (active) state else snapshots[page.key] ?: return@render
+                // Keep the incoming frame stable. A fast response must not measure the full
+                // synopsis, episode grid and stream selector halfway through the slide.
+                val firstFrame = remember(page.key) { state.takeIf { enteringDetail && page.screen == Screen.DETAIL } }
+                val snapshot = when {
+                    !active -> snapshots[page.key] ?: return@render
+                    enteringDetail && firstFrame != null -> firstFrame
+                    else -> state
+                }
                 Box(Modifier.fillMaxSize()
                     .then(when {
                         snapshot.screen in listOf(Screen.PLAYER, Screen.LIVE_PLAYER) -> Modifier.background(Color.Black)
@@ -248,6 +255,8 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
                         !pageAnimations || video || startup -> (EnterTransition.None togetherWith ExitTransition.None).using(null)
                         targetState.backId > initialState.backId || targetState.key == "primary" ->
                             (EnterTransition.None togetherWith slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it }).apply { targetContentZIndex = -1f }.using(null)
+                        targetState.screen == Screen.DETAIL -> (slideInHorizontally(tween(260, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) { it } togetherWith ExitTransition.KeepUntilTransitionsFinished)
+                            .apply { targetContentZIndex = 1f }.using(null)
                         else -> (slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } togetherWith ExitTransition.KeepUntilTransitionsFinished)
                             .apply { targetContentZIndex = 1f }.using(null)
                     }
@@ -342,6 +351,16 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
                 channels = castChannels, onChannel = selectCastChannel, onEpisode = selectCastEpisode)
             }
         }
+    }
+}
+
+@Composable
+internal fun LiveExitDialog(cancel: () -> Unit, home: () -> Unit, desktop: () -> Unit) {
+    StudioPopup("离开直播？", cancel, showClose = false) { dismiss ->
+        val initial = remember { FocusRequester() }
+        FocusButton("返回映界首页", Modifier.fillMaxWidth(), requester = initial, primary = true) { dismiss { home() } }
+        FocusButton("退出到电视桌面", Modifier.fillMaxWidth()) { dismiss { desktop() } }
+        LaunchedEffect(Unit) { withFrameNanos { }; initial.requestFocus() }
     }
 }
 
@@ -506,7 +525,7 @@ private fun AppContent(state: AppState, model: AppViewModel, first: FocusRequest
                 Screen.SEARCH -> StudioSearchContent(state, model::search, model::openMovie, model::playMovie, model::back, model::clearSearches, model::nextPage, model::previewSearch)
                 Screen.LIBRARY -> StudioLibraryContent(state, { model.category(it) }, { key, value ->
                     val remaining = state.filters.filterKeys { !it.equals(key, true) }
-                    model.category(state.category, if (value.isBlank()) remaining else remaining + (key to value))
+                    model.category(state.category, if (value.isBlank() && !key.equals("sort", true)) remaining else remaining + (key to value))
                 }, model::openMovie, model::nextPage, model::retryLibrary)
                 Screen.MINE -> {
                     val tv = LocalTvMode.current
@@ -514,7 +533,7 @@ private fun AppContent(state: AppState, model: AppViewModel, first: FocusRequest
                         model::openScanner, { movie ->
                             val current = model.state.value
                             if (current.server == state.server && current.viewer?.id == state.viewer?.id) model.removeFavoriteMovie(movie)
-                        }, model::navigate, model::refreshAccount) {
+                        }, model::navigate, model::refreshAccount, model.boundOrigin, { model.signOut() }) {
                         if (tv && model.boundOrigin == null) model.navigate(Screen.SETUP) else model.showAccount()
                     }
                 }
@@ -535,19 +554,28 @@ private fun AppContent(state: AppState, model: AppViewModel, first: FocusRequest
                         !wide || (liveSession?.playing == true && !liveSession.buffering && liveSession.error == null)
                     }?.movie?.id?.removePrefix("live:"))
                 Screen.LIVE_SOURCES -> LaunchedEffect(Unit) { model.back() }
-                Screen.LIVE_PLAYER -> if (state.livePlayback == null || liveSession == null) {
+                Screen.LIVE_PLAYER -> {
+                    val direct = LocalTvMode.current && state.startInLive
+                    val activity = LocalActivity.current
+                    var choosingExit by remember { mutableStateOf(false) }
+                    val leave: () -> Unit = { if (direct) choosingExit = true else model.back() }
+                    BackHandler(enabled = direct) { leave() }
+                    if (choosingExit) LiveExitDialog({ choosingExit = false }, { model.navigate(Screen.HOME) },
+                        { activity?.finishAndRemoveTask() })
+                    if (state.livePlayback == null || liveSession == null) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         ActivitySpinner(Modifier.size(30.dp))
-                        CircularBackButton(model::back, Modifier.align(Alignment.TopStart).padding(18.dp))
+                        CircularBackButton(leave, Modifier.align(Alignment.TopStart).padding(18.dp))
                     }
                 } else {
                     val info = state.livePlayback
                     val liveModel: LiveSourceViewModel = liveSourceModel()
                     val liveState by liveModel.state.collectAsStateWithLifecycle()
                     LiveGuideScope(liveState, liveModel) {
-                        PlayerScreen(info, 0, false, model::selectLiveLine, { _, _ -> }, model::back, session = liveSession, liveChannels = liveState.channels,
+                        PlayerScreen(info, 0, false, model::selectLiveLine, { _, _ -> }, leave, session = liveSession, liveChannels = liveState.channels, directLive = direct,
                             onChannel = { model.playLive(it.playInfo()) })
                     }
+                }
                 }
                 Screen.SETTINGS -> SettingsScreen(state, model)
                 Screen.DETAIL -> if (state.busy && state.detail == null) {

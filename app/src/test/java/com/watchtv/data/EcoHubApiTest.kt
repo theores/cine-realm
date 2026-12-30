@@ -124,6 +124,11 @@ class EcoHubApiTest {
         val v3 = server.takeRequest().requestUrl!!
         assertEquals("/api/films/filter", v3.encodedPath)
         assertEquals("2", v3.queryParameter("pid"))
+        assertEquals("score", v3.queryParameter("sort"))
+        enqueue("""{"list":[]}""")
+        api(3).filter("2", 2, mapOf("Sort" to "update_stamp"))
+        val explicit = server.takeRequest().requestUrl!!
+        assertEquals(listOf("update_stamp"), explicit.queryParameterValues("sort"))
         assertEquals("2026", v3.queryParameter("year"))
         assertNull(v3.queryParameter("Year"))
         enqueue("""{"list":[]}""")

@@ -100,6 +100,38 @@ class V3InteractionTest {
     }
 
     @Config(qualifiers = "w960dp-h540dp-land-mdpi")
+    @Test fun tvLibraryCrossesBothIncompleteTwentyFourCardPageBoundaries() {
+        lateinit var input: InputModeManager
+        fun page(number: Int) = MoviePage((0 until number * 24).map { Movie("k$it", "编号$it") },
+            current = number, pageCount = 3, filters = mapOf("sort" to listOf(FilterOption("评分","score"))))
+        var data by mutableStateOf(AppState(screen = com.watchtv.Screen.LIBRARY, category = "film", page = page(1)))
+        var requests = 0
+        compose.setContent {
+            input = LocalInputModeManager.current
+            WatchTheme { CompositionLocalProvider(LocalTvMode provides true, LocalWideMode provides true, LocalStudioScale provides .5f) {
+                Box(Modifier.requiredSize(960.dp, 480.dp)) {
+                    TvShell(data, {}, {}) {
+                        StudioLibraryContent(data, {}, { _, _ -> }, {}, { requests++; data = data.copy(busy = true) }, {})
+                    }
+                }
+            } }
+        }
+        compose.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
+        compose.onNodeWithText("评分").assertIsSelected()
+        fun card(index: Int) = compose.onNodeWithText("编号$index")
+        card(4).performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        for (i in 4..19 step 5) card(i).assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+        card(19).assertIsFocused()
+        compose.runOnIdle { assertEquals(1, requests); data = data.copy(busy = false, page = page(2)) }
+        card(24).assertIsFocused().assertIsDisplayed()
+        for (i in 24..44 step 5) card(i).assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+        card(44).assertIsFocused()
+        compose.runOnIdle { assertEquals(2, requests); data = data.copy(busy = false, page = page(3)) }
+        card(49).assertIsFocused().assertIsDisplayed()
+        card(49).performKeyInput { repeat(6) { pressKey(Key.DirectionUp) } }
+        card(19).assertIsFocused().assertIsDisplayed()
+    }
+
     @Test fun tvLibraryFastTraversalKeepsColumnAndNeverLeaksIntoRail() {
         val model = com.watchtv.AppViewModel(RuntimeEnvironment.getApplication(), false)
         val state = AppState(screen = com.watchtv.Screen.LIBRARY, autoLoad = false,
@@ -1243,6 +1275,58 @@ class V3InteractionTest {
         compose.onNodeWithTag("t9-choice-K").assertIsFocused().performKeyInput { pressKey(Key.DirectionUp) }
         compose.onNodeWithTag("t9-choice-5").assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
         compose.onNodeWithTag("tv-search-query").assertTextEquals("J5")
+    }
+
+    @Test fun profileKeepsTwoDistinctColumnsAndLogoutIsARegularRow() {
+        val profile = AppState(viewer = Viewer(7, "alice", "Alice", "", false))
+        var wide by mutableStateOf(true)
+        compose.setContent { WatchTheme { CompositionLocalProvider(LocalWideMode provides wide) {
+            Box(Modifier.requiredSize(if (wide) 960.dp else 393.dp, 800.dp)) {
+                StudioProfileContent(profile, {}, {}, signOut = {})
+            }
+        } } }
+        fun bounds(label: String) = compose.onNodeWithText(label).fetchSemanticsNode().boundsInRoot
+        val settings = bounds("应用设置")
+        val logout = bounds("退出登录")
+        assertTrue(logout.left > settings.right)
+        assertEquals(settings.top, logout.top, 1f)
+        assertEquals(settings.height, logout.height, 1f)
+        assertEquals(logout.width, bounds("关于应用").width, 1f)
+        compose.runOnIdle { wide = false }
+        assertEquals(bounds("应用设置").width, bounds("退出登录").width, 1f)
+        assertEquals(bounds("关于应用").bottom, bounds("退出登录").top, 1f)
+    }
+
+    @Test fun liveExitOffersHomeOrDesktopByRemote() {
+        lateinit var input: InputModeManager
+        var result = ""
+        var show by mutableStateOf(false)
+        compose.setContent {
+            input = LocalInputModeManager.current
+            WatchTheme { CompositionLocalProvider(LocalTvMode provides true) {
+                if (show) LiveExitDialog({ show = false }, { result = "home" }, { result = "desktop" })
+            } }
+        }
+        compose.runOnIdle { input.requestInputMode(InputMode.Keyboard); show = true }
+        compose.onNodeWithText("返回映界首页").assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+        compose.onNodeWithText("退出到电视桌面").assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitForIdle()
+        assertEquals("desktop", result)
+    }
+
+    @Test fun t9ScrimCoversTheRailAndContent() {
+        val data = AppState(screen = com.watchtv.Screen.SEARCH)
+        compose.setContent { WatchTheme { CompositionLocalProvider(LocalTvMode provides true, LocalWideMode provides true, LocalStudioScale provides .5f) {
+            Box(Modifier.requiredSize(960.dp, 540.dp).testTag("shell")) {
+                TvShell(data, {}, {}) {
+                    StudioSearchContent(data, { _, _ -> }, {}, {}, {}, {}, {})
+                }
+            }
+        } } }
+        compose.onNodeWithText("T9 键盘").performClick()
+        compose.onNodeWithTag("t9-group-5").performClick()
+        assertEquals(compose.onNodeWithTag("shell").fetchSemanticsNode().boundsInRoot,
+            compose.onNodeWithTag("t9-scrim").fetchSemanticsNode().boundsInRoot)
     }
 
     @Test fun exitDialogDefaultsToContinueAndCanExitWithTheRemote() {

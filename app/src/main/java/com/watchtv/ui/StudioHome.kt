@@ -374,7 +374,9 @@ private fun StudioTvHero(savedIds: Set<String>, featured: List<Movie>, active: B
         selectedIndex = (before + 1).mod(rail.size)
         scope.launch { railState.animateScrollToItem(selectedIndex) }
     }
-    val heroScale = minOf(unit, viewportHeight.value / 900f)
+    val touchTablet = !television && !remote && viewportHeight >= 600.dp
+    val heroScale = if (touchTablet) minOf(unit * 1.2f, viewportHeight.value / 1040f)
+        else minOf(unit, viewportHeight.value / if (television) 900f else 1000f)
     val backdrop = remember(movie) { HomeBackdrop(movie) { completed[movie.id] = true } }
     val thumbnailsHeight = (160 * heroScale).dp
     BoxWithConstraints(Modifier.fillMaxWidth().height(viewportHeight).testTag("tv-integrated-hero")
@@ -392,10 +394,13 @@ private fun StudioTvHero(savedIds: Set<String>, featured: List<Movie>, active: B
         Box(Modifier.fillMaxSize().testTag("tv-hero-background-action").semantics { contentDescription = "查看${movie.name}详情" }
             .focusProperties { canFocus = !remote }
             .clickable(role = Role.Button) { onMovie(movie) })
+        val touchWidth = !television && !remote
         val infoHeight = ((if (movie.description.isBlank() && movie.subTitle.isBlank()) 290 else 410) * heroScale).dp
-        val infoTop = ((maxHeight - thumbnailsHeight - infoHeight) / 2).coerceAtLeast((96 * heroScale).dp)
-        Column(Modifier.align(Alignment.TopStart).padding(start = railSpace + (48 * heroScale).dp, top = infoTop)
-            .fillMaxWidth(.63f)) {
+        val infoTop = if (touchWidth) 0.dp else ((maxHeight - thumbnailsHeight - infoHeight) / 2).coerceAtLeast((96 * heroScale).dp)
+        val placement = if (touchWidth) Modifier.align(Alignment.CenterStart)
+            .padding(bottom = thumbnailsHeight + (40 * heroScale).dp) else Modifier.align(Alignment.TopStart)
+        Column(placement.padding(start = railSpace + (48 * heroScale).dp, top = infoTop)
+            .fillMaxWidth(if (touchWidth && maxWidth < maxHeight * 1.55f) .78f else .63f)) {
             if (movie.cardBadge.isNotBlank()) StudioBadge(movie.cardBadge, orange = true, fontSize = (18 * heroScale).toInt().coerceAtLeast(10))
             Text(movie.name, Modifier.padding(top = (16 * heroScale).dp, bottom = (16 * heroScale).dp),
                 fontSize = (64 * heroScale).sp, lineHeight = (72 * heroScale).sp, fontWeight = FontWeight.Black, maxLines = 2, overflow = TextOverflow.Ellipsis)

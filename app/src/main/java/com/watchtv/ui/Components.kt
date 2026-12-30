@@ -117,7 +117,7 @@ val LocalPreferredContentFocus = staticCompositionLocalOf<FocusRequester?> { nul
 internal val LocalTvCardReturnFocus = staticCompositionLocalOf<FocusRequester?> { null }
 val LocalMenuFocus = staticCompositionLocalOf<(() -> Unit)?> { null }
 
-internal const val PosterFocusScale = 1.055f
+internal const val PosterFocusScale = 1.09f
 
 @Composable
 internal fun posterFocusGutter(): Dp = if (LocalWideMode.current && (LocalTvMode.current || LocalRemoteControls.current))
@@ -326,7 +326,8 @@ fun MovieCard(movie: Movie, modifier: Modifier = Modifier, onFocused: (() -> Uni
                     motion.launch {
                         when {
                             !effects -> scale.snapTo(destination)
-                            lightFocus -> scale.animateTo(destination, androidx.compose.animation.core.tween(165))
+                            lightFocus -> scale.animateTo(destination, androidx.compose.animation.core.tween(
+                                if (destination > 1f) 205 else 150, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
                             else -> scale.animateTo(destination, androidx.compose.animation.core.spring(dampingRatio = .87f, stiffness = 520f))
                         }
                     }

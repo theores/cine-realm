@@ -612,11 +612,12 @@ private fun BoxWithConstraintsScope.PlaybackDrawer(visible: MutableTransitionSta
     content: @Composable ColumnScope.() -> Unit) {
     val width = if (maxHeight > maxWidth) minOf(380.dp, maxWidth * .9f)
         else minOf(if (widePanel) 420.dp else 360.dp, maxWidth * .58f)
-    val effects = LocalInteractionEffects.current
+    val television = LocalTvMode.current
+    val effects = LocalInteractionEffects.current && !(television && (LocalLimitedRendering.current || LocalReduceEffects.current))
     val shade = androidx.compose.animation.core.animateFloatAsState(if (visible.targetState) .45f else 0f,
         if (effects) tween(if (visible.targetState) 220 else 190) else androidx.compose.animation.core.snap(), label = "drawer scrim")
     if (visible.currentState || visible.targetState || !visible.isIdle) {
-        Box(Modifier.matchParentSize().drawBehind { drawRect(Color.Black, alpha = shade.value) }
+        Box(Modifier.matchParentSize().drawBehind { drawRect(Color.Black, alpha = if (television) .32f else shade.value) }
             .then(if (dismissOnTap) Modifier.semantics { contentDescription = "关闭操作面板" }.dismissOnBackdrop(close) else Modifier))
     }
     AnimatedVisibility(visible, Modifier.align(Alignment.CenterEnd), enter = if (effects) playerDrawerEnter else androidx.compose.animation.EnterTransition.None,
@@ -726,7 +727,8 @@ private fun LiveIndicator(playing: Boolean, buffering: Boolean = false, error: S
     val label = com.watchtv.data.liveStatusLabel(playing, buffering, error, message)
     val color = when { error != null -> StudioColors.Orange; buffering -> Mint; playing -> Color(0xFFFF526D); else -> Muted }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.size(5.dp).clip(CircleShape).background(color))
+        if (buffering && error == null) ActivitySpinner(Modifier.size(14.dp), color)
+        else Box(Modifier.size(5.dp).clip(CircleShape).background(color))
         Text(label, color = Color.White.copy(alpha = .8f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
     }
 }

@@ -26,18 +26,44 @@ class DanmakuPolicyTest {
         limited.update(0, IntSize(800, 400), 16f, 28f, .5f, 1f, .2f) { 120f }
         assertEquals("a same-timestamp burst must not fill every lane on the first frame", 1, limited.active.size)
     }
+    @Test fun greetingPrecedesFirstCommentWithoutOverlappingItsEntrance() {
+        val timeline = DanmakuTimeline(listOf(DanmakuComment(5_000, "第一条"), DanmakuComment(6_000, "后续")), announce = true)
+        fun tick(ms: Long) = timeline.update(ms, IntSize(800, 400), 16f, 26f, .5f, 1f, 1f) { 220f }
+        for (ms in 0L..2400L step 100) tick(ms)
+        assertTrue(timeline.active.isEmpty())
+        tick(2_500)
+        val lead = timeline.active.single()
+        assertTrue(lead.comment.text.endsWith("2条弹幕来袭"))
+        assertNotEquals(0xFFFFFFFF, lead.comment.color)
+        for (ms in 2600L..5400L step 100) {
+            tick(ms)
+            assertEquals(1, timeline.active.size)
+        }
+        tick(5_700)
+        assertEquals("第一条", timeline.active.last().comment.text)
+        assertTrue(lead.x + lead.width < timeline.active.last().x)
+    }
+
+    @Test fun saturatedFeedVariesSpacingAndLaneOrder() {
+        val timeline = DanmakuTimeline((0..2000).map { DanmakuComment(it * 10L, "弹幕$it") })
+        val arrivals = mutableListOf<Long>()
+        val lanes = mutableListOf<Float>()
+        for (ms in 0L..12000L step 10) {
+            timeline.update(ms, IntSize(960, 540), 18f, 32f, .5f, 1f, .35f) { arrivals += ms; 98f }
+            if (arrivals.last() == ms) lanes += timeline.active.last().y
+        }
+        val gaps = arrivals.zipWithNext { a, b -> b - a }
+        assertTrue(gaps.distinct().size > 3)
+        assertTrue(gaps.all { it in 60L..960L })
+        assertTrue(lanes.zipWithNext().any { (a, b) -> b > a + 32 })
+    }
+
     @Test fun lateDataArrivesFromTheEdgeOnceAndDoesNotReplayPastCommentsAfterSeeking() {
         val timeline = DanmakuTimeline((0..1500).map { DanmakuComment(it * 100L, "弹幕$it") }, announce = true)
         fun tick(ms: Long) = timeline.update(ms, IntSize(800, 400), 16f, 26f, .5f, 1f, 1f) { 105f }
         tick(82_000)
-        assertEquals("1501条弹幕来袭", timeline.active.single().comment.text)
-        assertEquals(800f, timeline.active.single().x, .01f)
-        tick(82_900)
-        assertTrue(timeline.active.single().x < 800f)
-        tick(83_000)
-        assertTrue(timeline.active.last().comment.timeMs >= 81_700)
-        assertEquals(800f, timeline.active.last().x, .01f)
-        assertEquals(800f - 960f / 7f * .75f * .75f, timeline.active.first().x, .01f)
+        assertTrue(timeline.active.none { it.comment.text.endsWith("来袭") })
+        assertTrue(timeline.active.single().comment.timeMs >= 81_700)
         timeline.resetPosition()
         tick(104_000)
         assertFalse(timeline.active.any { it.comment.text.endsWith("来袭") })

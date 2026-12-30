@@ -146,6 +146,9 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
     private val vertical = DeckMotion()
     private val horizontal = DeckMotion()
     private val cursor = DeckMotion()
+    private val zoom = DeckMotion()
+    private var zoomRow = -1
+    private var zoomColumn = -1
     private var frameTime = 0L
     private var shelfOffsets = FloatArray(0)
     private var shelfTitleWidths = FloatArray(0)
@@ -550,12 +553,19 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
             else -> shelfOffsets[line-1]
         }
         save()
-        clipRect(originX-10,y-10,edgeX,y+h+10)
+        clipRect(originX-16,y-20,edgeX,y+h+20)
         val first = max(0,(offset/stride).toInt())
         val last = min(items.lastIndex,ceil((offset+edgeX-originX)/stride).toInt()-1)
         for (i in first..last) {
             val x = originX+i*stride-offset
             if (x >= edgeX) break
+            val selected = highlight && row == line && !more && column == i
+            val amount = if (selected) zoom.sample(frameTime) else 0f
+            if (amount > 0f) {
+                save()
+                val scale = 1f + amount * (if (banner) .06f else .085f)
+                scale(scale, scale, x+w/2, y+h/2)
+            }
             val m = items[i]
             val card = cardData(m)
             val key = if (banner) card.wide else card.poster
@@ -600,9 +610,13 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
                     label(badge,x+19,y+36,19f,bw-15)
                 }
             }
+            if (amount > 0f) restore()
         }
-        if (highlight && line == row && !more)
-            ring(originX + cursor.sample(frameTime) * stride - offset, y, w, h, 13f)
+        if (highlight && line == row && !more) {
+            val growth = zoom.sample(frameTime) * (if (banner) .06f else .085f)
+            ring(originX + cursor.sample(frameTime) * stride - offset - w*growth/2, y - h*growth/2,
+                w*(1+growth), h*(1+growth), 13f)
+        }
         restore()
         // One neighbour in the direction of motion, after visible requests.
         if (running && line == row && travel != 0 && !reduce && !vertical.moving(frameTime)) {
@@ -667,9 +681,16 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         canvas.scale(unit,unit)
         visible.clear()
         frameTime = android.os.SystemClock.uptimeMillis()
+        val selectedRow = if (highlight && !more) row else -1
+        if (zoomRow != selectedRow || zoomColumn != column) {
+            zoomRow = selectedRow
+            zoomColumn = column
+            zoom.snap(0f)
+            if (zoomRow >= 0) zoom.move(1f, frameTime, if (effects) 195L else 0L)
+        }
         val scroll = vertical.sample(frameTime)
         if (scroll <= -edgeY && row <= 0 && showShelfBackground) showShelfBackground = false
-        if (vertical.moving(frameTime) || horizontal.moving(frameTime) || cursor.moving(frameTime))
+        if (vertical.moving(frameTime) || horizontal.moving(frameTime) || cursor.moving(frameTime) || zoom.moving(frameTime))
             postInvalidateOnAnimation()
         if (scroll < 0f) {
             backdropKey?.let { visible.add(it) }

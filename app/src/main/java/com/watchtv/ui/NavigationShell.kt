@@ -166,6 +166,7 @@ fun MobileShell(screen: Screen, onNavigate: (Screen) -> Unit, onSearch: () -> Un
 fun TvShell(state: AppState, onNavigate: (Screen) -> Unit, onExit: () -> Unit,
     remoteControls: Boolean = true, restoresPageFocus: Boolean = false,
     requestStartupHero: () -> Boolean = { true }, onStartupHero: () -> Unit = {}, content: @Composable () -> Unit) {
+    val pickerVisible = remember { mutableStateOf(false) }
     val homeFocus = remember { FocusRequester() }
     val railTargets = remember { wideTabs.map { if (it.first == Screen.HOME) homeFocus else FocusRequester() } }
     val contentFocus = remember { FocusRequester() }
@@ -197,7 +198,7 @@ fun TvShell(state: AppState, onNavigate: (Screen) -> Unit, onExit: () -> Unit,
         val railWidth = tvRailWidth(unit)
         val viewportHeight = maxHeight
         Box(Modifier.fillMaxSize()) {
-            Column(Modifier.zIndex(1f).width(railWidth).fillMaxHeight().testTag("primary-navigation")
+            Column(Modifier.zIndex(if (pickerVisible.value) 0f else 1f).width(railWidth).fillMaxHeight().testTag("primary-navigation")
                 .onFocusChanged { railFocused = it.hasFocus }.focusGroup()
                 .onPreviewKeyEvent {
                     if (remoteControls && it.type == KeyEventType.KeyDown && it.key == Key.DirectionRight) {
@@ -244,10 +245,10 @@ fun TvShell(state: AppState, onNavigate: (Screen) -> Unit, onExit: () -> Unit,
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxSize().then(if (restoresPageFocus) Modifier else Modifier.tvPagePadding(state.screen, unit))
                     .focusRequester(contentFocus).focusProperties { this.onExit = { if (remoteControls && requestedFocusDirection == FocusDirection.Left) activeFocus.requestFocus() } }.focusGroup()) {
-                    CompositionLocalProvider(LocalRailSpace provides railWidth, LocalPreferredContentFocus provides preferred, LocalMenuFocus provides menuFocus,
+                    CompositionLocalProvider(LocalT9Visible provides pickerVisible, LocalRailSpace provides railWidth, LocalPreferredContentFocus provides preferred, LocalMenuFocus provides menuFocus,
                         LocalStartupHeroFocus provides consumeStartup.takeIf { startupHero }) { content() }
                 }
-                TvTopBar(state)
+                if (!pickerVisible.value) TvTopBar(state)
             }
         }
     }
@@ -259,10 +260,11 @@ fun TvShell(state: AppState, onNavigate: (Screen) -> Unit, onExit: () -> Unit,
 
 internal fun widePageGutter(unit: Float) = (48 * unit).dp
 
+internal val LocalT9Visible = staticCompositionLocalOf<MutableState<Boolean>?> { null }
 internal val LocalRailSpace = staticCompositionLocalOf { 0.dp }
 internal fun tvRailWidth(unit: Float) = maxOf(74.dp, (160 * unit).dp)
 internal fun Modifier.tvPagePadding(screen: Screen, unit: Float): Modifier {
-    if (screen == Screen.HOME) return this
+    if (screen == Screen.HOME || screen == Screen.SEARCH) return this
     val gutter = widePageGutter(unit)
     return padding(start = tvRailWidth(unit) + gutter, end = gutter)
 }

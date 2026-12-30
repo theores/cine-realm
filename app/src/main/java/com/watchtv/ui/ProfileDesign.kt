@@ -100,14 +100,14 @@ internal fun EmptyCollection(modifier: Modifier, browse: () -> Unit) {
 
 @Composable
 internal fun ProfileRow(title: String, icon: String, tint: Color, divider: Boolean = true,
-                        value: String = "", click: () -> Unit) {
+                        value: String = "", titleColor: Color = StudioColors.Primary, click: () -> Unit) {
     Row(Modifier.then(rememberPageFocus("row:$title")).fillMaxWidth().tvRowFocus()
         .clickable(role = Role.Button, onClick = click).padding(horizontal = 16.dp)
         .heightIn(min = if (LocalTvMode.current) 60.dp else 54.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(30.dp).background(tint, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
             NavIcon(icon, Color.White, Modifier.size(19.dp))
         }
-        Text(title, Modifier.weight(1f).padding(start = 12.dp), color = StudioColors.Primary, fontSize = 16.sp)
+        Text(title, Modifier.weight(1f).padding(start = 12.dp), color = titleColor, fontSize = 16.sp)
         if (value.isNotEmpty()) Text(value, Modifier.padding(end = 6.dp), color = StudioColors.Secondary, fontSize = 14.sp)
         NavIcon("chevron", StudioColors.Tertiary, Modifier.size(16.dp))
     }
