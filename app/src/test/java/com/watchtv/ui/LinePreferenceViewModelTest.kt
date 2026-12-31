@@ -34,7 +34,8 @@ class LinePreferenceViewModelTest {
     @get:Rule val compose = createComposeRule()
     private val movie = Movie("film", "测试影片")
     private fun fixture(server: MockWebServer, categoryGate: java.util.concurrent.CountDownLatch? = null,
-        homeGate: java.util.concurrent.CountDownLatch? = null, variety: Boolean = false) {
+        homeGate: java.util.concurrent.CountDownLatch? = null, variety: Boolean = false,
+        resumeGate: java.util.concurrent.CountDownLatch? = null) {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.requestUrl!!.encodedPath
@@ -58,6 +59,7 @@ class LinePreferenceViewModelTest {
                         .put("total", 1).put("current", 1).put("pageCount", 1)
                     path.endsWith("/films/play-info") -> {
                         val line = request.requestUrl!!.queryParameter("playFrom").orEmpty().ifBlank { "fast" }
+                        if (line == "old") resumeGate?.await(10, java.util.concurrent.TimeUnit.SECONDS)
                         val lines = JSONArray()
                         listOf("fast", "old").forEach { id -> lines.put(JSONObject().put("id", id).put("name", id)
                             .put("linkList", JSONArray().apply { repeat(if (variety) 3 else 1) { index ->
@@ -276,7 +278,8 @@ https://media.example/backup.m3u8""")
 
     @Test fun probingLinesDoesNotOverrideDefaultOrHistoricalLineAndDoesNotBlockAutoPlay() {
         MockWebServer().use { server ->
-            fixture(server)
+            val gate = java.util.concurrent.CountDownLatch(1)
+            fixture(server, resumeGate = gate)
             val app = RuntimeEnvironment.getApplication()
             app.getSharedPreferences("watchtv", Context.MODE_PRIVATE).edit().clear().commit()
             val local = LocalStore(app)
@@ -294,6 +297,12 @@ https://media.example/backup.m3u8""")
             compose.waitUntil(10_000) { compose.runOnIdle { }; model.state.value.screen == Screen.HOME || model.state.value.error != null }
             assertNull(model.state.value.error)
             compose.runOnIdle { model.setDetailAutoPlay(false); model.setAutoPreferLine(true); model.openMovie(movie) }
+            try {
+                compose.waitUntil(8_000) { compose.runOnIdle {}; model.state.value.detail?.lines?.size == 2 }
+                assertTrue(model.state.value.busy)
+                assertEquals("", model.state.value.detail?.url)
+                assertFalse(model.state.value.detailPlaybackRequested)
+            } finally { gate.countDown() }
             compose.waitUntil(10_000) { compose.runOnIdle { }; model.state.value.lineProbes.size == 2 && !model.state.value.probingLines }
             compose.runOnIdle {
                 val state = model.state.value
@@ -306,6 +315,8 @@ https://media.example/backup.m3u8""")
                 failOld = true
                 model.setDetailAutoPlay(true)
                 model.openMovie(movie)
+                assertEquals(2, model.state.value.detail?.lines?.size)
+                assertEquals("", model.state.value.detail?.url)
             }
             compose.waitUntil(10_000) { compose.runOnIdle { }; model.state.value.lineProbes["old"]?.error == "超时" }
             compose.runOnIdle {

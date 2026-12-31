@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.watchtv.data.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -143,6 +144,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
     private var retry: (() -> Unit)? = null
 
     private data class CachedPage(val page: MoviePage, val savedAt: Long)
+    private val detailPreviews = DetailPreviews()
     private val libraryCache = LinkedHashMap<Pair<String, Map<String, String>>, CachedPage>()
 
     fun hasSetupBackTarget(): Boolean = api != null || secondaryReturn.containsKey(Screen.SETUP)
@@ -259,6 +261,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
     }
 
     private fun activate(connected: EcoHubApi?, account: ViewerApi?) {
+        if (api !== connected || cloud !== account) detailPreviews.clear()
         awaitingCatalog = false
         homeRefresh?.cancel()
         browsing.clear()
@@ -925,6 +928,9 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                 limit.withPermit {
                     try {
                         withTimeoutOrNull(6_000) { current.play(movie.id) }?.let { info ->
+                            if (api === current && generation == homeGeneration && cacheToken == cacheRevision.get()) {
+                                detailPreviews.remember(info)
+                            }
                             val count = info.movie.episodeCount ?: info.lines.maxOfOrNull { it.episodes.size }
                             count?.takeIf { it > 0 }?.let { movie.id to (it to info.movie.completed) }
                         }
@@ -1024,14 +1030,35 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         val account = cloud
         flushPlayback()
         val resumeRecord = state.value.history.find { it.movie.id == movie.id }
-        mutable.update { it.copy(screen = Screen.DETAIL, restoringNavigation = false, detail = PlayInfo(movie, emptyList(), "", 0, ""), detailPlaybackRequested = false,
+        val snapshot = state.value
+        val matchingCards = sequence {
+            yieldAll(snapshot.home.banners)
+            for (shelf in snapshot.home.shelves) yieldAll(shelf.movies)
+            yieldAll(snapshot.favorites)
+            for (page in libraryCache.values) yieldAll(page.page.movies)
+        }
+        val card = matchingCards.filter { it.id == movie.id && it !== movie }
+            .fold(movie) { currentCard, other -> currentCard.withDetailFallback(other) }
+        val preview = detailPreviews.preview(card, resumeRecord)
+        mutable.update { it.copy(screen = Screen.DETAIL, busy = true, error = null, restoringNavigation = false, detail = preview, detailPlaybackRequested = false,
             pageEntries = it.nextPageEntries(Screen.DETAIL),
             playbackSnapshot = null, danmaku = emptyList(), danmakuMedia = null, danmakuStatus = "", lineProbes = emptyMap(), lineProbeEpisodes = emptyMap(), lineChoiceMessage = "",
             resumeMs = PlaybackPolicy.resumePosition(resumeRecord)) }
         retry = { openMovieInternal(movie, startPlayback) }
         work {
             val (history, canonical) = coroutineScope {
-                val video = async { current.play(movie.id) }
+                val video = async {
+                    val result = current.play(movie.id)
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    val resolved = result.copy(movie = result.movie.withDetailFallback(card))
+                    // Publish metadata independently of cloud progress and any resume request.
+                    if (api === current && state.value.detail === preview) {
+                        detailPreviews.remember(resolved)
+                        val catalogue = detailPreviews.preview(resolved.movie, resumeRecord)
+                        mutable.update { it.copy(detail = catalogue.copy(lines = resolved.lines)) }
+                    }
+                    resolved
+                }
                 val progress = if (account == null) resumeRecord else {
                     try {
                         // A null record is a successful lookup for a previously unwatched movie.
@@ -1060,7 +1087,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                     canonical
                 }
             } else canonical
-            val info = selected.copy(movie = selected.movie.withCardDetails(movie))
+            val info = if (selected === canonical) canonical else selected.copy(movie = selected.movie.withDetailFallback(canonical.movie))
             val matching = history?.takeIf { it.lineId == info.lineId && it.episode == info.episode }
             mutable.update { it.copy(detail = info, resumeMs = PlaybackPolicy.resumePosition(matching),
                 detailPlaybackRequested = info.url.isNotBlank() && (startPlayback || it.detailAutoPlay),
@@ -1277,6 +1304,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
                     siteCache.clear()
                     cacheSizeBytes()
                 }
+                detailPreviews.clear()
                 libraryCache.clear()
                 mutable.update { it.copy(cacheSizeBytes = bytes) }
             } catch (e: CancellationException) { throw e }

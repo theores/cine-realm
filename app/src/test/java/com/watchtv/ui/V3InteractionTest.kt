@@ -35,6 +35,40 @@ class V3InteractionTest {
     @get:Rule val compose = createComposeRule()
     private val movies = (0..14).map { Movie("$it", "样例$it") }
 
+    @Test fun slowDetailShowsCardBeforePlaybackOnPhone() = slowDetail(false)
+    @Test fun slowDetailShowsCardBeforePlaybackOnTv() = slowDetail(true)
+
+    private fun slowDetail(wide: Boolean) {
+        val card = movies.first().copy(description = "首屏已有简介")
+        val previews = DetailPreviews()
+        var info by mutableStateOf(previews.preview(card, null))
+        compose.setContent { WatchTheme {
+            CompositionLocalProvider(LocalWideMode provides wide, LocalTvMode provides wide, LocalStudioScale provides .5f) {
+                Box(if (wide) Modifier.requiredSize(960.dp, 540.dp) else Modifier.requiredSize(393.dp, 774.dp)) {
+                    StudioDetailContent(AppState(detail = info, busy = info.url.isBlank()), {}, {}, {}, { _, _, _ -> })
+                }
+            }
+        } }
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithText(card.description).assertExists()
+        compose.onNodeWithTag("detail-loading").assertExists()
+        compose.onNodeWithTag("detail-preview-surface").assertDoesNotExist()
+        compose.onNodeWithText("选集 (0 集)").assertDoesNotExist()
+        val ready = PlayInfo(card, listOf(PlayLine("a", "线路甲", listOf(Episode("正片", "private")))), "a", 0, "private")
+        previews.remember(ready)
+        val cached = previews.preview(movies.first(), null)
+        assertEquals("", cached.url)
+        assertEquals("", cached.lines.single().episodes.single().url)
+        compose.runOnIdle { info = cached }
+        compose.onNodeWithText("选集 (1 集)").assertExists()
+        compose.onNodeWithText(card.description).assertExists()
+        compose.runOnIdle { info = ready }
+        compose.onNodeWithTag("detail-loading").assertDoesNotExist()
+        compose.onNodeWithTag("detail-preview-surface").assertExists()
+        previews.clear()
+        assertTrue(previews.preview(card, null).lines.isEmpty())
+    }
+
     @Test fun phoneFiltersStayVisibleWithoutRedundantSummary() {
         val state = AppState(category = "1", categories = listOf(Category("1", "电影")),
             filters = mapOf("year" to "2026"), page = MoviePage(movies,

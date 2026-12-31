@@ -61,6 +61,7 @@ fun PosterImage(
     contentScale: ContentScale = ContentScale.Crop,
     onResult: ((Boolean) -> Unit)? = null,
     size: PosterSize = PosterSize.CARD,
+    placeholderCard: String = "",
 ) {
     val active = LocalPageActive.current
     val latestResult by rememberUpdatedState(onResult)
@@ -82,8 +83,11 @@ fun PosterImage(
     }
     val context = LocalContext.current
     val tv = LocalTvMode.current || LocalRemoteControls.current
-    val request = remember(context, source, size, tv) {
-        PosterRepository.request(context, source, size, crossfadeMillis = if (tv) 0 else ArtworkFadeMillis, cacheUrl = posterUrl)
+    val request = remember(context, source, size, tv, placeholderCard) {
+        PosterRepository.request(context, source, size, crossfadeMillis = if (tv) 0 else ArtworkFadeMillis, cacheUrl = posterUrl).let {
+            if (placeholderCard.isBlank()) it else it.newBuilder()
+                .placeholderMemoryCacheKey("$placeholderCard@${PosterSize.CARD.name}").build()
+        }
     }
     val started = remember(request) { SystemClock.elapsedRealtime() }
     var reported by remember(request) { mutableStateOf(false) }

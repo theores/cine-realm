@@ -73,6 +73,39 @@ internal class SiteCache(private val dir: File) {
     }
 }
 
+// Use only matching records from the active site, without starting speculative play requests.
+internal fun Movie.withDetailFallback(other: Movie?): Movie {
+    if (other == null || other.id != id || name == "影片已下架" || other.name == "影片已下架") return this
+    return withCardDetails(other).copy(description = description.ifBlank { other.description },
+        director = director.ifBlank { other.director }, actor = actor.ifBlank { other.actor })
+}
+
+// Session-only: never keep playable links or use an old catalogue to start playback.
+internal class DetailPreviews {
+    private val entries = LinkedHashMap<String, PlayInfo>()
+    fun clear() = entries.clear()
+
+    fun remember(info: PlayInfo) {
+        val id = info.movie.id
+        entries.remove(id)
+        if (info.lines.sumOf { it.episodes.size } > 4096) return
+        entries[id] = info.copy(url = "", lines = info.lines.map { line ->
+            line.copy(episodes = line.episodes.map { it.copy(url = "") })
+        })
+        if (entries.size > 12) entries.remove(entries.keys.first())
+    }
+
+    fun preview(card: Movie, history: WatchRecord?): PlayInfo {
+        val cached = entries[card.id]
+        val local = cached?.movie ?: history?.movie?.takeIf { it.id == card.id }
+        val movie = card.withDetailFallback(local)
+        val lines = cached?.lines.orEmpty()
+        val resume = history?.takeIf { record -> record.movie.id == card.id &&
+            lines.any { it.id == record.lineId && record.episode in it.episodes.indices } }
+        return PlayInfo(movie, lines, resume?.lineId ?: cached?.lineId.orEmpty(), resume?.episode ?: cached?.episode ?: 0, "")
+    }
+}
+
 // The account list owns membership and ordering. It often only contains name and poster.
 internal fun Movie.withCardDetails(local: Movie?): Movie {
     if (local == null || id != local.id || name == "影片已下架") return this
