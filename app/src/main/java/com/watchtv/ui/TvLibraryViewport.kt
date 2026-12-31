@@ -48,10 +48,15 @@ internal class TvGridController(val view: TvDeck, private val position: IntArray
     var describe: (String) -> Unit = {}
     private var lastRepeat = 0L
     private var initialized = false
-    private var destination = 0f
+    private var destination = Float.fromBits(position.getOrElse(1) { 0 })
+        set(value) {
+            field = value
+            if (position.size > 1) position[1] = value.toBits()
+        }
     val entry = FocusRequester()
     val filters = linkedMapOf<FocusRequester, Float>()
     var returnTo: FocusRequester? = null
+    var expandButton: FocusRequester? = null
     private var entryColumn = -1
     var left = 0f
 
@@ -126,7 +131,7 @@ internal class TvGridController(val view: TvDeck, private val position: IntArray
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (index % 5 < 4) index + 1 else return true
             KeyEvent.KEYCODE_DPAD_UP -> if (index >= 5) index - 5 else {
                 val x = left + (index + .5f) * view.width / 5
-                val source = returnTo?.takeIf { entryColumn == index && it in filters }
+                val source = returnTo?.takeIf { entryColumn == index && (it in filters || it === expandButton) }
                 val target = source ?: filters.minByOrNull { abs(it.value - x) }?.key
                 top()
                 return target?.requestFocus() == true
@@ -159,8 +164,9 @@ internal fun TvLibraryViewport(state: AppState, query: String, onMovie: (Movie) 
     filters: @Composable (TvGridController) -> Unit) {
     val context = LocalContext.current
     val site = LocalPosterSite.current
-    val position = rememberSaveable(query) { intArrayOf(0) }
-    val grid = remember(query) { TvGridController(TvDeck(context,site,IntArray(3)),position) }
+    val position = rememberSaveable(query, key = "library-cursor") { IntArray(2) }
+    val recent = LocalRecentPosters.current
+    val grid = remember(query, recent) { TvGridController(TvDeck(context,site,IntArray(3),recent),position) }
     val firstRow = LocalFirstRow.current
     val restore = LocalTvCardReturnFocus.current
     val active = LocalPageActive.current
@@ -189,6 +195,7 @@ internal fun TvLibraryViewport(state: AppState, query: String, onMovie: (Movie) 
                 grid.bind(grid.movies, measuredHeader[0], grid.more)
             }
             .then(if (restore == null) Modifier else Modifier.focusRequester(restore))
+            .then(rememberPageFocus("library-posters"))
             .focusRequester(grid.entry).onFocusChanged { grid.focus(it.hasFocus) }
             .onPreviewKeyEvent {
                 val event = it.nativeKeyEvent

@@ -24,6 +24,19 @@ import coil.network.HttpException
 import com.watchtv.data.PosterRepository
 import com.watchtv.data.PosterSize
 
+// One bounded buffer for the whole site. Keep bitmaps only, never Views or requests.
+internal class RecentPosters : android.util.LruCache<Pair<String, PosterSize>, android.graphics.Bitmap>(
+    (Runtime.getRuntime().maxMemory() / 16).coerceAtMost(12L * 1024 * 1024).toInt()
+) {
+    override fun sizeOf(key: Pair<String, PosterSize>, value: android.graphics.Bitmap) = value.allocationByteCount
+    fun retain(key: Pair<String, PosterSize>, image: android.graphics.drawable.Drawable?) {
+        val bitmap = (image as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return
+        if (!bitmap.isRecycled && bitmap.allocationByteCount <= maxSize() / 2) put(key, bitmap)
+    }
+}
+
+internal val LocalRecentPosters = staticCompositionLocalOf<RecentPosters?> { null }
+
 internal const val ArtworkFadeMillis = 180
 internal val LocalPosterSite = staticCompositionLocalOf { "" }
 
@@ -83,7 +96,15 @@ fun PosterImage(
     }
     val context = LocalContext.current
     val tv = LocalTvMode.current || LocalRemoteControls.current
-    val request = remember(context, source, size, tv, placeholderCard) {
+    val recent = LocalRecentPosters.current
+    val request = remember(context, source, size, tv, placeholderCard, recent) {
+        val memory = PosterRepository.get(context).memoryCache
+        val key = coil.memory.MemoryCache.Key("$posterUrl@${size.name}")
+        if (memory != null && memory[key] == null) {
+            recent?.get(posterUrl to size)?.takeUnless { it.isRecycled }?.let {
+                memory[key] = coil.memory.MemoryCache.Value(it)
+            }
+        }
         PosterRepository.request(context, source, size, crossfadeMillis = if (tv) 0 else ArtworkFadeMillis, cacheUrl = posterUrl).let {
             if (placeholderCard.isBlank()) it else it.newBuilder()
                 .placeholderMemoryCacheKey("$placeholderCard@${PosterSize.CARD.name}").build()
@@ -96,6 +117,7 @@ fun PosterImage(
             modifier = Modifier.fillMaxSize(), contentScale = contentScale, onState = {
                 if (it is AsyncImagePainter.State.Loading || it is AsyncImagePainter.State.Empty) return@AsyncImage
                 status = it
+                if (it is AsyncImagePainter.State.Success) recent?.retain(posterUrl to size, it.result.drawable)
                 if (!reported && (it is AsyncImagePainter.State.Success || it is AsyncImagePainter.State.Error)) {
                     reported = true
                     val error = (it as? AsyncImagePainter.State.Error)?.result?.throwable

@@ -209,7 +209,8 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
             }
             val snapshots = remember { mutableMapOf<String, AppState>() }
             // The host insets and the retained home page must always use the same renderer.
-            CompositionLocalProvider(LocalCastControls provides castControls, LocalCompactHome provides useCompactTvRenderer()) {
+            val recent = remember(state.server, state.settingsRevision) { RecentPosters() }
+            CompositionLocalProvider(LocalRecentPosters provides recent, LocalCastControls provides castControls, LocalCompactHome provides useCompactTvRenderer()) {
             val renderPage: @Composable (PageTarget) -> Unit = render@{ page ->
                 DisposableEffect(page.key) { onDispose { snapshots.remove(page.key) } }
                 val active = page.key == route
@@ -384,7 +385,7 @@ private fun PageScaffold(state: AppState, model: AppViewModel, first: FocusReque
         if (entry > 0 && active && pageActive) SideEffect { holder.removeState("${key}:${entry - 1}") }
         CompositionLocalProvider(LocalPageTopRequest provides (page.pageTopRequests[key] ?: 0)) {
             holder.SaveableStateProvider("${key}:${entry}") {
-                val lastFocus = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+                val lastFocus = androidx.compose.runtime.saveable.rememberSaveable(key = "page-focus") { mutableStateOf<String?>(null) }
                 val restoring = remember { mutableStateOf(page.restoringNavigation) }
                 LaunchedEffect(page.backNavigationId) { restoring.value = page.restoringNavigation }
                 CompositionLocalProvider(LocalPageFocusMemory provides PageFocusMemory(lastFocus, restoring), LocalPageActive provides (active && pageActive)) {
@@ -465,6 +466,22 @@ private fun PageScaffold(state: AppState, model: AppViewModel, first: FocusReque
                     key(page, entryFor(snapshot, page)) {
                     val pageFocus = remember { FocusRequester() }
                     val lastCard = if (page in listOf("HOME", "LIBRARY", "HISTORY")) remember { FocusRequester() } else null
+                    if (page == "LIBRARY" && active && pageActive && !snapshot.restoringNavigation &&
+                        snapshot.libraryShelfEntry == snapshot.pageEntries["LIBRARY"]) {
+                        var entered by remember { mutableStateOf(false) }
+                        val ready = snapshot.page.movies.isNotEmpty()
+                        val rail = LocalMenuFocus.current
+                        LaunchedEffect(ready, snapshot.busy) {
+                            if (entered) return@LaunchedEffect
+                            withFrameNanos { }
+                            if (ready) entered = runCatching { lastCard?.requestFocus() == true }.getOrDefault(false)
+                            if (!entered) {
+                                val focused = runCatching { pageFocus.requestFocus() }.getOrDefault(false)
+                                if (!focused) rail?.invoke()
+                                entered = !snapshot.busy
+                            }
+                        }
+                    }
                     val entryFocus = when (page) {
                         "HOME" -> preferred
                         "SEARCH", "HISTORY" -> remember { FocusRequester() }

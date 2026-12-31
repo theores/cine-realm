@@ -89,6 +89,7 @@ data class AppState(
     val liveAttemptId: Int = 0,
     val liveSwitchMessage: String = "",
     val backNavigationId: Int = 0,
+    val libraryShelfEntry: Int = -1,
     val pageEntries: Map<String, Int> = emptyMap(),
     val pageTopRequests: Map<String, Int> = emptyMap(),
     val playbackSnapshot: PlaybackSnapshot? = null,
@@ -956,17 +957,23 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
     }
     fun category(id: String, filters: Map<String, String> = emptyMap(), forceReload: Boolean = false) {
         val current = api ?: return
+        val fromShelf = state.value.screen == Screen.HOME
         if (state.value.screen != Screen.LIBRARY) browsing.save(state.value)
+        fun AppState.libraryVisit(): AppState {
+            if (!fromShelf) return this
+            val entries = nextPageEntries(Screen.LIBRARY)
+            return copy(pageEntries = entries, libraryShelfEntry = entries.getValue("LIBRARY"), restoringNavigation = false)
+        }
         val selected = filters.toMap()
         retry = { category(id, selected, forceReload = true) }
         val entry = libraryCache[id to selected]
         val cached = entry?.takeIf { !forceReload && android.os.SystemClock.elapsedRealtime() - it.savedAt < 120_000 }?.page
         if (cached != null) {
             job?.cancel()
-            mutable.update { it.copy(screen = Screen.LIBRARY, category = id, filters = selected, pageError = null, page = cached, busy = false, error = null) }
+            mutable.update { it.libraryVisit().copy(screen = Screen.LIBRARY, category = id, filters = selected, pageError = null, page = cached, busy = false, error = null) }
             return
         }
-        mutable.update { it.copy(screen = Screen.LIBRARY, category = id, filters = selected, pageError = null, page = entry?.page ?: MoviePage()) }
+        mutable.update { it.libraryVisit().copy(screen = Screen.LIBRARY, category = id, filters = selected, pageError = null, page = entry?.page ?: MoviePage(), busy = true, error = null) }
         work {
             val result = current.filter(id, filters = selected)
             cacheLibrary(id, selected, result)

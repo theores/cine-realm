@@ -400,6 +400,12 @@ class V3InteractionTest {
             .performKeyInput { pressKey(Key.DirectionDown) }
         fun poster(index: Int) = compose.onNodeWithContentDescription("影片$index").assertIsFocused()
         poster(0).performKeyInput { pressKey(Key.DirectionUp) }
+        val expand = compose.onNodeWithTag("library-extra-filter")
+        expand.performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+            .performKeyInput { pressKey(Key.DirectionDown) }
+        poster(4).performKeyInput { pressKey(Key.DirectionUp) }
+        expand.assertIsFocused()
+        start.performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         start.assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
         poster(0).performKeyInput { repeat(4) { pressKey(Key.DirectionRight) } }
         poster(4).performKeyInput { repeat(4) { pressKey(Key.DirectionDown) } }
@@ -859,6 +865,60 @@ class V3InteractionTest {
         card.assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
         compose.onNodeWithText("片库").assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
         card.assertIsFocused()
+    }
+
+    @Config(qualifiers = "w960dp-h540dp-land-mdpi")
+    @Test fun compactTvReturnsToHomeShelfAfterDetail() {
+        val model = com.watchtv.AppViewModel(RuntimeEnvironment.getApplication(), false)
+        var state by mutableStateOf(AppState(screen = com.watchtv.Screen.HOME, autoLoad = false,
+            home = Home(banners = movies.take(1), shelves = listOf(
+                Shelf("第一排", movies.drop(1).take(5)), Shelf("第二排", movies.drop(6).take(5))))))
+        lateinit var input: InputModeManager
+        compose.setContent {
+            input = LocalInputModeManager.current
+            CompositionLocalProvider(LocalLimitedRendering provides true) {
+                WatchTheme { Box(Modifier.requiredSize(960.dp, 540.dp)) { WatchApp(state, model, true) } }
+            }
+        }
+        compose.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
+        compose.onNodeWithContentDescription("样例0").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+            .performKeyInput { pressKey(Key.DirectionDown); pressKey(Key.DirectionDown); pressKey(Key.DirectionRight) }
+        compose.onNodeWithContentDescription("样例7").assertIsFocused()
+        compose.runOnIdle { state = state.copy(screen = com.watchtv.Screen.DETAIL,
+            detail = PlayInfo(movies[7], emptyList(),"",0,""), busy = true) }
+        compose.runOnIdle { state = state.copy(screen = com.watchtv.Screen.HOME,
+            busy = false, restoringNavigation = true, backNavigationId = 1) }
+        compose.onNodeWithContentDescription("样例7").assertIsFocused()
+    }
+
+    @Config(qualifiers = "w960dp-h540dp-land-mdpi")
+    @Test fun shelfEntryAndDetailReturnRestoreLibraryPoster() {
+        val model = com.watchtv.AppViewModel(RuntimeEnvironment.getApplication(), false)
+        val library = com.watchtv.Screen.LIBRARY
+        var state by mutableStateOf(AppState(screen = com.watchtv.Screen.HOME, autoLoad = false,
+            home = Home(banners = movies.take(1)), categories = listOf(Category("1","电影"))))
+        lateinit var input: InputModeManager
+        compose.setContent {
+            input = LocalInputModeManager.current
+            CompositionLocalProvider(LocalLimitedRendering provides true) {
+                WatchTheme { Box(Modifier.requiredSize(960.dp, 540.dp)) { WatchApp(state, model, true) } }
+            }
+        }
+        compose.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
+        compose.runOnIdle { state = state.copy(screen = library, pageEntries = mapOf("LIBRARY" to 1),
+            libraryShelfEntry = 1, category = "1", busy = true) }
+        compose.runOnIdle { state = state.copy(page = MoviePage(movies), busy = false) }
+        compose.onNodeWithContentDescription("样例0").assertIsFocused().performKeyInput {
+            pressKey(Key.DirectionDown); pressKey(Key.DirectionDown); pressKey(Key.DirectionRight)
+        }
+        val selected = compose.onNodeWithContentDescription("样例11")
+        selected.assertIsFocused()
+        compose.runOnIdle { state = state.copy(screen = com.watchtv.Screen.DETAIL,
+            detail = PlayInfo(movies[11], emptyList(),"",0,""), busy = true) }
+        compose.onNodeWithTag("library-grid").assertDoesNotExist()
+        compose.runOnIdle { state = state.copy(screen = library, busy = false, restoringNavigation = true, backNavigationId = 1) }
+        compose.onNodeWithContentDescription("样例11").assertIsFocused().performKeyInput { pressKey(Key.DirectionUp) }
+        compose.onNodeWithContentDescription("样例6").assertIsFocused()
     }
 
     @Config(qualifiers = "w960dp-h540dp-land-mdpi")

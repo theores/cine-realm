@@ -78,7 +78,7 @@ internal val LocalPageFocusMemory = staticCompositionLocalOf<PageFocusMemory?> {
 @Composable
 internal fun rememberPageFocus(id: String): Modifier {
     val memory = LocalPageFocusMemory.current ?: return Modifier
-    if (!LocalTvMode.current) return Modifier
+    if (!LocalTvMode.current && !LocalRemoteControls.current) return Modifier
     val active = LocalPageActive.current
     val requester = remember(id) { FocusRequester() }
     var placed by remember { mutableStateOf(false) }

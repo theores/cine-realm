@@ -84,7 +84,7 @@ private fun SearchContentBody(state: AppState, onSearch: (String, String) -> Uni
     val search = rememberSearchInput(state.keyword, state.source, onSearch)
     var query by search::query
     var category by search::category
-    val resultsList = rememberLazyListState()
+    val resultsList = rememberSaveable(key = "search-list", saver = LazyListState.Saver) { LazyListState() }
     PageReselectEffect { animated -> if (animated) resultsList.animateScrollToItem(0) else resultsList.scrollToItem(0) }
     val results = search.hasResults
     val suggestions = remember(state.home, state.history) {
@@ -284,14 +284,14 @@ private object LibraryFocusScroll : BringIntoViewSpec {
 @Composable
 fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter: (String, String) -> Unit,
     onMovie: (Movie) -> Unit, onMore: () -> Unit, onRetry: () -> Unit) {
-    var extraOpen by rememberSaveable { mutableStateOf(false) }
+    var extraOpen by rememberSaveable(key = "library-extra") { mutableStateOf(false) }
     var savedFilters by remember(state.server, state.category) { mutableStateOf(state.page.filters) }
     if (state.page.filters.isNotEmpty()) SideEffect { savedFilters = state.page.filters }
     val available = state.page.filters.ifEmpty { savedFilters }
     val wide = LocalWideMode.current
     val query = "${state.server}|${state.category}|${state.filters}"
     val unit = if (wide) LocalStudioScale.current else 1f
-    val filters: @Composable (TvGridController?) -> Unit = { fast ->
+    val filters: @Composable (TvGridController?, LibraryFocusTargets?) -> Unit = { fast, standard ->
         Column(Modifier.fillMaxWidth().focusGroup()
             .then(if (wide) Modifier.sheetSurface()
             .padding(horizontal = (30 * unit).dp, vertical = (22 * unit).dp) else Modifier)
@@ -300,8 +300,36 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
             val last = if (extraOpen && extras.isNotEmpty()) extras.keys.last()
                 else listOf("sort","year","area").firstOrNull { key -> available.keys.any { it.equals(key,true) } } ?: "type"
             val expand: @Composable () -> Unit = {
+                val sortTrailing = wide && available.keys.any { it.equals("sort", true) }
+                val down = if (extraOpen && sortTrailing) Modifier else if (fast == null) {
+                    Modifier.onPreviewKeyEvent {
+                        if (standard != null && it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown && state.page.movies.isNotEmpty()) {
+                            val columns = if (wide) 5 else 3
+                            standard.move(-1, minOf(if (sortTrailing) columns - 1 else columns / 2, state.page.movies.lastIndex))
+                            true
+                        } else false
+                    }
+                } else {
+                    val source = remember { FocusRequester() }
+                    val center = remember { FloatArray(1) }
+                    DisposableEffect(fast, source) {
+                        fast.expandButton = source
+                        onDispose {
+                            if (fast.expandButton === source) fast.expandButton = null
+                            if (fast.returnTo === source) fast.returnTo = null
+                        }
+                    }
+                    Modifier.focusRequester(source).onGloballyPositioned {
+                        center[0] = it.positionInRoot().x + it.size.width / 2f
+                    }.onPreviewKeyEvent {
+                        if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown && fast.movies.isNotEmpty()) {
+                            fast.enter(center[0], source)
+                            true
+                        } else false
+                    }
+                }
                 Text(if (extraOpen) "▲ 收起更多筛选" else "▼ 展开更多筛选",
-                    Modifier.testTag("library-extra-filter").tvRowFocus().clickable { extraOpen = !extraOpen }.padding(horizontal = 8.dp, vertical = 6.dp), color = Mint, fontSize = 11.sp)
+                    Modifier.testTag("library-extra-filter").then(down).tvRowFocus().clickable { extraOpen = !extraOpen }.padding(horizontal = 8.dp, vertical = 6.dp), color = Mint, fontSize = 11.sp)
             }
             FilterRow("类型", state.categories.map { it.id to it.name }, state.category, wide, onCategory, fast.takeIf { last == "type" })
             listOf("area" to "地区", "year" to "年代", "sort" to "排序").forEach { (key, label) ->
@@ -324,10 +352,10 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
         }
     }
     if (wide && LocalCompactHome.current && LocalTvMode.current) {
-        TvLibraryViewport(state,query,onMovie,onMore,onRetry,filters)
+        TvLibraryViewport(state,query,onMovie,onMore,onRetry) { filters(it, null) }
         return
     }
-    val grid = rememberLazyGridState()
+    val grid = rememberSaveable(key = "library-grid", saver = LazyGridState.Saver) { LazyGridState() }
     val columns = if (wide) 5 else 3
     val directional = LocalTvMode.current || LocalRemoteControls.current
     PageReselectEffect { animated -> if (animated) grid.animateScrollToItem(0) else grid.scrollToItem(0) }
@@ -335,7 +363,7 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
     var requested by remember(pageActive) { mutableStateOf<String?>(null) }
     val latestMore by rememberUpdatedState(onMore)
     val entryFocus = LocalTvCardReturnFocus.current
-    var lastFocusedMovie by remember(query) { mutableStateOf<String?>(null) }
+    var lastFocusedMovie by rememberSaveable(query, key = "movie-focus") { mutableStateOf<String?>(null) }
     var previousQuery by rememberSaveable { mutableStateOf(query) }
     LaunchedEffect(query) {
         if (previousQuery != query) {
@@ -392,12 +420,12 @@ fun StudioLibraryContent(state: AppState, onCategory: (String) -> Unit, onFilter
                 top = if (wide) (80 * unit).dp else 10.dp, bottom = if (wide) (36 * unit).dp else 90.dp),
             horizontalArrangement = Arrangement.spacedBy(if (wide) (36 * unit).dp else 10.dp), verticalArrangement = Arrangement.spacedBy(maxOf(10.dp, focusGutter))) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                filters(null)
+                filters(null, targets)
             }
             itemsIndexed(state.page.movies, key = { _, movie -> movie.id }, contentType = { _, _ -> "poster" }) { index, movie ->
                 val restore = if (entryFocus == null) Modifier else {
                     val restoresFocus by remember(movie.id, query) { derivedStateOf { movie.id == lastFocusedMovie } }
-                    if (restoresFocus) Modifier.focusRequester(entryFocus) else Modifier
+                    if (restoresFocus || (lastFocusedMovie == null && index == 0)) Modifier.focusRequester(entryFocus) else Modifier
                 }
                 val arrows = if (targets == null) Modifier else {
                     val target = remember { FocusRequester() }
@@ -514,7 +542,7 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
     val canSignOut = state.viewer != null && signOut != null
     val wide = LocalWideMode.current
     val horizontal = if (wide) posterFocusGutter() else 16.dp
-    val profileList = rememberLazyListState()
+    val profileList = rememberSaveable(key = "profile-list", saver = LazyListState.Saver) { LazyListState() }
     PageReselectEffect { animated -> if (animated) profileList.animateScrollToItem(0) else profileList.scrollToItem(0) }
     val topFade = if (wide) Modifier else Modifier.background(Brush.verticalGradient(
         listOf(Color(0xff1c2941), Color.Transparent), endY = with(androidx.compose.ui.platform.LocalDensity.current) { 240.dp.toPx() }))
@@ -676,11 +704,11 @@ fun StudioHistoryContent(state: AppState, onMovie: (Movie) -> Unit, onClearHisto
     val editLabel = if (edits.editing) "完成" else "编辑"
     val toggle = { edits.toggle() }
     var clearHistory by remember { mutableStateOf(false) }
-    val grid = rememberLazyGridState()
+    val grid = rememberSaveable(key = "history-grid", saver = LazyGridState.Saver) { LazyGridState() }
     val latestRecordFocus = LocalPreferredContentFocus.current
     val returnFocus = LocalTvCardReturnFocus.current
     val pageActive = LocalPageActive.current
-    var lastFocusedRecord by remember(state.server) { mutableStateOf<String?>(null) }
+    var lastFocusedRecord by rememberSaveable(state.server, key = "record-focus") { mutableStateOf<String?>(null) }
     PageReselectEffect { animated -> if (animated) grid.animateScrollToItem(0) else grid.scrollToItem(0) }
     val wide = LocalWideMode.current
     val focusGutter = if (wide) posterFocusGutter() else 16.dp

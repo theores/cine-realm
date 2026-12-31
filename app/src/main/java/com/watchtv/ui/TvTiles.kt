@@ -71,7 +71,11 @@ internal class TileViewport(val kind: TileKind, val columns: Int, private val cu
     var left: (() -> Unit)? = null
     var edge: () -> Unit = {}
     var view: TvDeck? = null
-    private var target = 0f
+    private var target = Float.fromBits(cursor.getOrElse(1) { 0 })
+        set(value) {
+            field = value
+            if (cursor.size > 1) cursor[1] = value.toBits()
+        }
     private var previousKey = 0L
     private var pressed: String? = null
     private var pendingColumn = -1
@@ -202,7 +206,7 @@ internal class TileViewport(val kind: TileKind, val columns: Int, private val cu
 @Composable
 internal fun rememberTiles(kind: TileKind, columns: Int, identity: String = ""): TileViewport {
     val site = LocalPosterSite.current
-    val cursor = rememberSaveable(site,identity,kind,columns) { intArrayOf(0) }
+    val cursor = rememberSaveable(site,identity,kind,columns, key = "tile-cursor-$kind-$columns") { IntArray(2) }
     return remember(cursor) { TileViewport(kind,columns,cursor) }
 }
 
@@ -215,13 +219,14 @@ internal fun TvTiles(state: TileViewport, data: List<TvTile>, modifier: Modifier
     val context = LocalContext.current
     val active = LocalPageActive.current
     val effects = LocalInteractionEffects.current
-    val deck = remember(state,site,context) { TvDeck(context,site,IntArray(3)).apply { tiles = state } }
+    val recent = LocalRecentPosters.current
+    val deck = remember(state,site,context,recent) { TvDeck(context,site,IntArray(3),recent).apply { tiles = state } }
     var description by remember(state) { mutableStateOf("") }
     DisposableEffect(deck) {
         onDispose { state.cancel(); state.view = null; deck.release() }
     }
     key(deck) {
-        AndroidView(factory = { deck }, modifier = modifier.onFocusChanged {
+        AndroidView(factory = { deck }, modifier = modifier.then(rememberPageFocus("tiles:${state.kind}")).onFocusChanged {
             if (it.isFocused != state.focused) {
                 state.focused = it.isFocused
                 if (!it.isFocused) state.cancel()

@@ -97,7 +97,7 @@ internal fun StudioTvSearchContent(state: AppState, onSearch: (String, String) -
     val firstResult = remember { FocusRequester() }
     val rightFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    val grid = rememberLazyGridState()
+    val grid = rememberSaveable(key = "search-grid", saver = androidx.compose.foundation.lazy.grid.LazyGridState.Saver) { androidx.compose.foundation.lazy.grid.LazyGridState() }
     val fieldScroll = androidx.compose.foundation.rememberScrollState()
     var fieldLayout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
     var openedGroup by remember(state.searchSession) { mutableStateOf<String?>(null) }

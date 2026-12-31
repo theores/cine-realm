@@ -91,11 +91,11 @@ fun StudioHomeContent(state: AppState, wide: Boolean, onMovie: (Movie) -> Unit, 
         TvHomeViewport(state.pageEntries["HOME"] ?: 0, featured, state.home.shelves, savedIds, onMovie, onCategory, onPlay, onFavorite)
         return
     }
-    val list = rememberLazyListState()
+    val list = androidx.compose.runtime.saveable.rememberSaveable(key = "home-list", saver = androidx.compose.foundation.lazy.LazyListState.Saver) { androidx.compose.foundation.lazy.LazyListState() }
     val effects = LocalInteractionEffects.current
     val cardReturnFocus = LocalTvCardReturnFocus.current
     val pageActive = LocalPageActive.current
-    var lastFocusedCard by remember(state.server) { mutableStateOf<Pair<String, String>?>(null) }
+    var lastFocusedCard by androidx.compose.runtime.saveable.rememberSaveable(state.server, key = "home-focus") { mutableStateOf<Pair<String, String>?>(null) }
     val railSpace = LocalRailSpace.current
     val edgeEffect = if (wide) rememberOverscrollEffect() else null
     PageReselectEffect { animated -> if (animated) list.animateScrollToItem(0) else list.scrollToItem(0) }

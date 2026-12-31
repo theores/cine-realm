@@ -63,8 +63,9 @@ internal fun TvHomeViewport(visit: Int, banners: List<Movie>, shelves: List<Shel
     detail: (Movie) -> Unit, category: (String) -> Unit, play: (Movie) -> Unit, favorite: (Movie) -> Unit) {
     val context = LocalContext.current
     val site = LocalPosterSite.current
-    val position = rememberSaveable(site) { intArrayOf(0, 0, 0) }
-    val deck = remember(context, site) { TvDeck(context, site, position) }
+    val position = rememberSaveable(site, key = "home-cursor") { intArrayOf(0, 0, 0) }
+    val recent = LocalRecentPosters.current
+    val deck = remember(context, site, recent) { TvDeck(context, site, position, recent) }
     val currentVisit = remember(deck) { intArrayOf(visit) }
     val active = LocalPageActive.current
     val startup = LocalStartupHeroFocus.current
@@ -141,7 +142,8 @@ internal class DeckMotion {
     fun moving(now: Long) = duration > 0 && now - began < duration
 }
 
-internal class TvDeck(context: Context, val site: String, val position: IntArray) : View(context) {
+internal class TvDeck(context: Context, val site: String, val position: IntArray,
+    private val recent: RecentPosters? = null) : View(context) {
     var detail: (Movie) -> Unit = {}
     var play: (Movie) -> Unit = {}
     var favorite: (Movie) -> Unit = {}
@@ -410,7 +412,7 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
             return entry
         }
         // Resolve already decoded covers before the first canvas frame.
-        val cached = PosterRepository.get(context).memoryCache?.get(
+        val cached = recent?.remove(key) ?: PosterRepository.get(context).memoryCache?.get(
             coil.memory.MemoryCache.Key("${key.first}@${key.second.name}")
         )?.bitmap
         if (cached != null && !cached.isRecycled) {
@@ -448,7 +450,7 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
     fun release() {
         running = false
         removeCallbacks(retryImages)
-        art.values.forEach { it.task?.dispose() }
+        art.forEach { (key, entry) -> recent?.retain(key, entry.image); entry.task?.dispose() }
         art.clear()
         backdrop = null
     }
@@ -956,7 +958,11 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         val iterator = art.iterator()
         while (iterator.hasNext()) {
             val e = iterator.next()
-            if (e.key !in visible) { iterator.remove(); e.value.task?.dispose() }
+            if (e.key !in visible) {
+                recent?.retain(e.key, e.value.image)
+                iterator.remove()
+                e.value.task?.dispose()
+            }
         }
     }
 }
