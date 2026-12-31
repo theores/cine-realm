@@ -226,7 +226,12 @@ private fun WatchSession(state: AppState, model: AppViewModel, isTv: Boolean) {
                 Box(Modifier.fillMaxSize()
                     .then(when {
                         snapshot.screen in listOf(Screen.PLAYER, Screen.LIVE_PLAYER) -> Modifier.background(Color.Black)
-                        snapshot.screen == Screen.HOME && compactHome(snapshot,wide) -> Modifier
+                        wide && root && LocalCompactHome.current -> {
+                            // Keep one backdrop attached when swapping full-screen AndroidViews.
+                            // The home deck draws its own background under scrolled shelves.
+                            val visible = rememberUpdatedState(snapshot.screen != Screen.HOME || !compactHome(snapshot, wide))
+                            remember { Modifier.brandBackdrop(true, false) { visible.value } }
+                        }
                         else -> Modifier.brandBackdrop(wide, false)
                     })
                     .then(if (!wide && isPrimaryPage(snapshot.screen, false))
@@ -368,9 +373,14 @@ private fun PageScaffold(state: AppState, model: AppViewModel, first: FocusReque
     val root = isPrimaryPage(state.screen, wide)
     val snapshots = remember { mutableMapOf<String, AppState>() }
     if (root && pageAnimations) SideEffect { snapshots[route] = state }
+    // A fresh library visit resets its filters, but the TV home deck owns its
+    // scroll, focus and decoded posters for the lifetime of this tab host.
+    val retainHome = wide && remote && LocalCompactHome.current
+    fun entryFor(page: AppState, key: String) =
+        if (retainHome && key == "HOME") 0 else page.pageEntries[key] ?: 0
     val renderContent: @Composable (AppState, Boolean) -> Unit = { page, active ->
         val key = com.watchtv.pageKey(page.screen)
-        val entry = page.pageEntries[key] ?: 0
+        val entry = entryFor(page, key)
         if (entry > 0 && active && pageActive) SideEffect { holder.removeState("${key}:${entry - 1}") }
         CompositionLocalProvider(LocalPageTopRequest provides (page.pageTopRequests[key] ?: 0)) {
             holder.SaveableStateProvider("${key}:${entry}") {
@@ -433,7 +443,7 @@ private fun PageScaffold(state: AppState, model: AppViewModel, first: FocusReque
                 pages.forEach { page ->
                     val active = page == route
                     val snapshot = if (active) state else retained.getValue(page)
-                    key(page, snapshot.pageEntries[page] ?: 0) {
+                    key(page, entryFor(snapshot, page)) {
                     val pageFocus = remember { FocusRequester() }
                     val lastCard = if (page in listOf("HOME", "LIBRARY", "HISTORY")) remember { FocusRequester() } else null
                     val entryFocus = when (page) {

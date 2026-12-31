@@ -649,6 +649,39 @@ class V3InteractionTest {
     }
 
     @Config(qualifiers = "w960dp-h540dp-land-mdpi")
+    @Test fun compactTvKeepsHomeDeckAcrossLibraryVisitsUntilReselected() {
+        val model = com.watchtv.AppViewModel(RuntimeEnvironment.getApplication(), false)
+        val home = com.watchtv.Screen.HOME
+        val library = com.watchtv.Screen.LIBRARY
+        var state by mutableStateOf(AppState(screen = home, autoLoad = false,
+            home = Home(banners = movies.take(1), shelves = listOf(
+                Shelf("第一排", movies.drop(1).take(5)), Shelf("第二排", movies.drop(6).take(5)))),
+            page = MoviePage(movies)))
+        lateinit var input: InputModeManager
+        compose.setContent {
+            input = LocalInputModeManager.current
+            CompositionLocalProvider(LocalLimitedRendering provides true) {
+                WatchTheme { Box(Modifier.requiredSize(960.dp, 540.dp)) { WatchApp(state, model, true) } }
+            }
+        }
+        compose.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
+        val hero = compose.onNodeWithContentDescription("样例0")
+        hero.performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        hero.performKeyInput { pressKey(Key.DirectionDown); pressKey(Key.DirectionDown); pressKey(Key.DirectionLeft) }
+        val shelf = compose.onNodeWithContentDescription("样例6")
+        val original = shelf.fetchSemanticsNode().id
+        repeat(2) { visit ->
+            compose.runOnIdle { state = state.copy(screen = library, pageEntries = state.pageEntries + ("LIBRARY" to (visit + 1))) }
+            compose.onNodeWithTag("library-grid").assertExists()
+            shelf.assertDoesNotExist()
+            compose.runOnIdle { state = state.copy(screen = home, pageEntries = state.pageEntries + ("HOME" to (visit + 1))) }
+            assertEquals(original, shelf.fetchSemanticsNode().id)
+        }
+        compose.runOnIdle { state = state.copy(pageTopRequests = mapOf("HOME" to 1)) }
+        hero.assertExists()
+    }
+
+    @Config(qualifiers = "w960dp-h540dp-land-mdpi")
     @Test fun compactTvRailRestoresTheLastFocusedHomeShelfCard() {
         val model = com.watchtv.AppViewModel(RuntimeEnvironment.getApplication(), false)
         lateinit var input: InputModeManager

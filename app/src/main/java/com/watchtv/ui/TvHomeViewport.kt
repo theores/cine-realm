@@ -89,7 +89,7 @@ internal fun TvHomeViewport(banners: List<Movie>, shelves: List<Shelf>, saved: S
     }
     DisposableEffect(deck) { onDispose { deck.release() } }
     AndroidView(factory = { deck }, modifier = Modifier.fillMaxSize()
-        .brandBackdrop(true, false) { deck.showShelfBackground }
+        .then(remember(deck) { Modifier.brandBackdrop(true, false) { deck.showShelfBackground } })
         .then(rememberPageFocus("tv-home"))
         .then(if (preferred == null) Modifier else Modifier.focusRequester(preferred))
         .then(if (restore == null) Modifier else Modifier.focusRequester(restore))
