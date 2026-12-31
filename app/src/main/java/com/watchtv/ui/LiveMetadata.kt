@@ -158,6 +158,8 @@ internal fun LiveGuideDialog(name: String, logos: List<String>, schedule: Channe
     val list = rememberLazyListState()
     val programmeFocus = remember { FocusRequester() }
     val remote = LocalRemoteControls.current || LocalTvMode.current
+    val compact = LocalTvMode.current && LocalCompactHome.current
+    val guideTiles = rememberTiles(TileKind.PROGRAMME,1,channelId + today)
     val initialIndex = programmes.indexOfLast { it.startMs <= now }.coerceAtLeast(0)
     var userMoved by remember(channelId, name, today) { mutableStateOf(false) }
     val dragged by list.interactionSource.collectIsDraggedAsState()
@@ -165,7 +167,7 @@ internal fun LiveGuideDialog(name: String, logos: List<String>, schedule: Channe
     val anchor = programmes.getOrNull(initialIndex)?.startMs
     LaunchedEffect(channelId, name, today, programmes.firstOrNull()?.startMs, anchor, initialIndex, remote, userMoved) {
         if (!userMoved && programmes.isNotEmpty()) {
-            list.scrollToItem(initialIndex)
+            if (compact) guideTiles.jump(initialIndex) else list.scrollToItem(initialIndex)
             if (remote) { withFrameNanos { }; runCatching { programmeFocus.requestFocus() } }
         }
     }
@@ -184,6 +186,19 @@ internal fun LiveGuideDialog(name: String, logos: List<String>, schedule: Channe
                 Modifier.padding(top = 12.dp), color = StudioColors.Orange, fontSize = 11.sp)
             if (failed && !fetching) FocusButton("重试加载全天节目", compact = true) { request++ }
             if (programmes.isEmpty()) Text(when { fetching || guide.loading -> "正在加载节目单…"; schedule != null -> "今日暂无节目单"; else -> hint.ifBlank { "今日暂无节目单" } }, Modifier.padding(vertical = 28.dp), color = Muted, fontSize = 13.sp)
+            else if (compact) {
+                val entries = remember(programmes,now) {
+                    val clock = SimpleDateFormat("HH:mm",Locale.getDefault())
+                    programmes.mapIndexed { i,p ->
+                        val current = p.startMs <= now && p.endMs > now
+                        TvTile(programmeKeys[i],p.title,line = clock.format(Date(p.startMs)),
+                            next = if (current) "正在播出" else if (p.endMs <= now) "已播出" else "待播出",
+                            playing = current)
+                    }
+                }
+                TvTiles(guideTiles,entries,Modifier.weight(1f).fillMaxWidth().padding(vertical = 14.dp)
+                    .testTag("live-programme-list").focusRequester(programmeFocus), onChange = { userMoved = true })
+            }
             else LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth().padding(vertical = 14.dp).testTag("live-programme-list")
                 .onPreviewKeyEvent {
                     if (it.nativeKeyEvent.keyCode in android.view.KeyEvent.KEYCODE_DPAD_UP..android.view.KeyEvent.KEYCODE_DPAD_DOWN) userMoved = true

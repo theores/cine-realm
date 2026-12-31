@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.geometry.Offset
@@ -24,7 +25,8 @@ import kotlinx.coroutines.delay
 
 @Composable
 internal fun FeedbackPill(message: String, icon: String = "check", undo: (() -> Unit)? = null,
-                         duration: Long = 1800L, finished: () -> Unit) {
+                         duration: Long = 1800L, onUndoExit: () -> Unit = {}, finished: () -> Unit) {
+    var undoFocused by remember { mutableStateOf(false) }
     val motion = LocalInteractionEffects.current
     val remote = LocalTvMode.current || LocalRemoteControls.current
     val onEnd by rememberUpdatedState(finished)
@@ -32,6 +34,7 @@ internal fun FeedbackPill(message: String, icon: String = "check", undo: (() -> 
     LaunchedEffect(Unit) {
         visible = true
         delay(duration)
+        if (undoFocused) onUndoExit()
         visible = false
         if (motion) delay(SurfaceExitMs.toLong())
         onEnd()
@@ -59,8 +62,8 @@ internal fun FeedbackPill(message: String, icon: String = "check", undo: (() -> 
                     fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (undo != null) {
                     val focus = remember { FocusRequester() }
-                    Text("撤销", Modifier.focusRequester(focus).tvRowFocus(CircleShape)
-                        .clickable(role = Role.Button, onClick = undo).padding(horizontal = 13.dp, vertical = 12.dp),
+                    Text("撤销", Modifier.focusRequester(focus).onFocusChanged { undoFocused = it.isFocused }.tvRowFocus(CircleShape)
+                        .clickable(role = Role.Button) { if (undoFocused) onUndoExit(); undo() }.padding(horizontal = 13.dp, vertical = 12.dp),
                         color = Color(0xff68b5ff), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                     if (remote) LaunchedEffect(Unit) { focus.requestFocus() }
                 }

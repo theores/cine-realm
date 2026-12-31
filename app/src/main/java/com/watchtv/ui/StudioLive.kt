@@ -69,6 +69,11 @@ internal fun StudioLiveContent(catalog: LiveCatalog,
     val anchors = remember(rows) {
         rows.mapIndexedNotNull { index, (group, members) -> if (members.isEmpty()) group to index else null }.toMap()
     }
+    val compact = wide && tv && LocalCompactHome.current
+    val channelTiles = rememberTiles(TileKind.CHANNEL,3)
+    val ordered = remember(grouped) { grouped.values.flatten() }
+    val groupStarts = remember(ordered) { ordered.indices.reversed().associateBy { ordered[it].group } }
+    fun jumpGroup(group: String) = channelTiles.jump(groupStarts[group] ?: 0)
     val selectedGroup = remember(groups) { mutableStateOf(groups.firstOrNull().orEmpty()) }
     var directoryFocused by remember { mutableStateOf(false) }
     val groupList = rememberLazyListState()
@@ -79,11 +84,12 @@ internal fun StudioLiveContent(catalog: LiveCatalog,
     val scope = rememberCoroutineScope()
     val pendingGroupPreview = remember { mutableStateOf<Job?>(null) }
     val active = LocalPageActive.current
-    LaunchedEffect(rows, wide, active) {
+    LaunchedEffect(rows, wide, active, compact) {
         if (!active) {
             pendingGroupPreview.value?.cancel()
             return@LaunchedEffect
         }
+        if (compact) return@LaunchedEffect
         snapshotFlow { grid.firstVisibleItemIndex }.collect { index ->
             if (!active) return@collect
             if (tv && (directoryFocused || pendingGroupPreview.value?.isActive == true)) return@collect
@@ -96,7 +102,11 @@ internal fun StudioLiveContent(catalog: LiveCatalog,
     }
     PageReselectEffect { animated ->
         pendingGroupPreview.value?.cancel()
-        if (animated) {
+        if (compact) {
+            channelTiles.jump(0)
+            selectedGroup.value = groups.firstOrNull().orEmpty()
+            groupList.scrollToItem(0)
+        } else if (animated) {
             grid.animateScrollToItem(0)
             groupList.animateScrollToItem(0)
         } else {
@@ -118,13 +128,18 @@ internal fun StudioLiveContent(catalog: LiveCatalog,
                         pendingGroupPreview.value?.cancel()
                         pendingGroupPreview.value = scope.launch {
                             delay(LiveGroupPreviewDelayMs)
-                            grid.requestScrollToItem(anchors[group] ?: 0)
+                            if (compact) jumpGroup(group) else grid.requestScrollToItem(anchors[group] ?: 0)
                         }
                     }
                 }.onPreviewKeyEvent {
                     if (wide && it.type == KeyEventType.KeyDown && it.key == Key.DirectionRight && channels.isNotEmpty()) {
                         pendingGroupPreview.value?.cancel()
                         scope.launch {
+                            if (compact) {
+                                jumpGroup(group)
+                                gridFocus.requestFocus()
+                                return@launch
+                            }
                             grid.scrollToItem(anchors[group] ?: 0)
                             withFrameNanos { }
                             if (!runCatching { firstChannelFocus[group]?.requestFocus() == true }.getOrDefault(false)) {
@@ -138,7 +153,7 @@ internal fun StudioLiveContent(catalog: LiveCatalog,
                     padding = PaddingValues(horizontal = if (wide) (16 * unit).dp else 8.dp, vertical = if (wide) (22 * unit).dp else 14.dp), onClick = {
                         selectedGroup.value = group
                         pendingGroupPreview.value?.cancel()
-                        scope.launch { grid.scrollToItem(anchors[group] ?: 0) }
+                        if (compact) jumpGroup(group) else scope.launch { grid.scrollToItem(anchors[group] ?: 0) }
                     })
                 if (tv && currentGroup) Box(Modifier.align(Alignment.CenterStart).padding(start = 5.dp)
                     .width(3.dp).height(14.dp).background(Muted.copy(alpha = .55f)))
@@ -151,6 +166,32 @@ internal fun StudioLiveContent(catalog: LiveCatalog,
             Box(Modifier.then(if (wide) Modifier.testTag("tv-live-groups") else Modifier)) { directory() }
             Column(Modifier.weight(1f)) {
                 if (channels.isEmpty()) Box(Modifier.weight(1f).padding(12.dp)) { LiveEmpty() }
+                else if (compact) {
+                    val guide = LocalLiveGuide.current
+                    val data = remember(ordered, guide.schedules, guide.nowMs, guide.loading, guide.failed, selectedChannelId) {
+                        val now = guide.nowMs.takeIf { it > 0 } ?: System.currentTimeMillis()
+                        ordered.map { it.tile(guide,now,it.id == selectedChannelId) }
+                    }
+                    var showGuide by remember { mutableStateOf<String?>(null) }
+                    showGuide?.takeIf { active }?.let { id ->
+                        ordered.firstOrNull { it.id == id }?.withGuide(guide)?.let { channel ->
+                            LiveGuideDialog(channel.name,channel.logos,channel.schedule,channel.epgHint,id) { showGuide = null }
+                        }
+                    }
+                    TvTiles(channelTiles,data,Modifier.weight(1f).fillMaxWidth().padding(top = (76*unit).dp)
+                        .testTag("tv-live-channels").focusRequester(gridFocus),
+                        left = { groupFocus[selectedGroup.value]?.requestFocus() },
+                        onHold = { showGuide = ordered[it].id },
+                        onChange = { i ->
+                            val group = ordered[i].group
+                            if (selectedGroup.value != group) {
+                                selectedGroup.value = group
+                                val at = catalog.groupPositions[group]
+                                if (at != null && groupList.layoutInfo.visibleItemsInfo.none { it.index == at })
+                                    groupList.requestScrollToItem(at)
+                            }
+                        }) { onSelect(ordered[it]) }
+                }
                 else LazyColumn(Modifier.weight(1f).fillMaxWidth()
                     .padding(horizontal = if (wide) 0.dp else 12.dp, vertical = if (wide) 0.dp else 10.dp)
                     .testTag(if (wide) "tv-live-channels" else "mobile-live-channels")

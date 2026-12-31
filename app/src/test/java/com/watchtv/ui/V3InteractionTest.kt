@@ -163,6 +163,169 @@ class V3InteractionTest {
     }
 
     @Config(qualifiers = "w960dp-h540dp-land-mdpi")
+    @Test fun compactLiveCrossesPartialRowsAndOpensSelectedChannel() {
+        lateinit var input: InputModeManager
+        var selected = ""
+        val stations = List(10) { ChannelPresentation("频道$it",if (it < 5) "第一组" else "第二组") }
+        compose.setContent {
+            input = LocalInputModeManager.current
+            WatchTheme { CompositionLocalProvider(LocalTvMode provides true,LocalCompactHome provides true,
+                LocalWideMode provides true,LocalStudioScale provides .5f) {
+                Box(Modifier.requiredSize(960.dp,540.dp)) {
+                    StudioLiveContent(LiveCatalog(stations)) { selected = it.name }
+                }
+            } }
+        }
+        compose.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
+        compose.onNodeWithTag("tv-live-channels").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+            .performKeyInput { pressKey(Key.DirectionRight); pressKey(Key.DirectionDown); pressKey(Key.DirectionDown); pressKey(Key.DirectionCenter) }
+        compose.runOnIdle { assertEquals("频道6",selected) }
+        compose.onNodeWithContentDescription("频道6").performKeyInput { pressKey(Key.DirectionLeft); pressKey(Key.DirectionLeft) }
+        compose.onNodeWithText("第二组").assertIsFocused()
+    }
+
+    @Test fun compactGuideHoldsProgrammeWhileClockAndScheduleChange() {
+        lateinit var input: InputModeManager
+        val now = EpgXml.time("20261128123000 +0800")!!
+        var clock by mutableStateOf(now)
+        var rows by mutableStateOf(List(20) { EpgProgramme(now+(it-4)*60000,now+(it-3)*60000,"节目$it") })
+        var showing by mutableStateOf(false)
+        compose.setContent {
+            input = LocalInputModeManager.current
+            WatchTheme { CompositionLocalProvider(LocalTvMode provides true,LocalCompactHome provides true,
+                LocalWideMode provides true,LocalLiveGuide provides LiveGuideUiState(nowMs = clock)) {
+                if (showing) LiveGuideDialog("测试台",emptyList(),ChannelSchedule(emptyList(),"",rows),"") {}
+            } }
+        }
+        compose.runOnIdle { input.requestInputMode(InputMode.Keyboard); showing = true }
+        compose.onNodeWithContentDescription("节目4").assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+        compose.runOnIdle {
+            clock += 120000L
+            rows = rows.map { if (it.title == "节目5") it.copy(title = "新标题") else it }
+        }
+        compose.onNodeWithContentDescription("新标题").assertIsFocused()
+    }
+
+    @Test fun compactPlayerGuideButtonDoesNotSwitchChannel() {
+        val channel = LiveChannel("a","频道甲","央视","",listOf("file:///unused"))
+        var chosen = ""
+        lateinit var input: InputModeManager
+        compose.setContent {
+            input = LocalInputModeManager.current
+            WatchTheme { CompositionLocalProvider(LocalTvMode provides true,LocalCompactHome provides true,
+                LocalWideMode provides true) {
+                Box(Modifier.requiredSize(792.dp,500.dp)) {
+                    StudioPlayerChrome(channel.playInfo(), 0, 0, true, 1f, true, {}, null, {}, {}, {}, {}, {}, {}, { _, _ -> },
+                        liveChannels = listOf(channel), channelRequests = 1, onChannel = { chosen = it.id })
+                }
+            } }
+        }
+        compose.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
+        compose.onNodeWithContentDescription("频道甲").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+            .performKeyInput { pressKey(Key.DirectionRight); pressKey(Key.DirectionCenter) }
+        compose.onNodeWithTag("live-programme-dialog").assertIsDisplayed()
+        compose.runOnIdle { assertEquals("", chosen) }
+    }
+
+    @Test fun compactTilesRespectGroupBoundariesAndGuideFocus() {
+        val data = List(9) { TvTile("$it","台$it",group = if (it < 5) "A" else "B") }
+        val grid = TileViewport(TileKind.CHANNEL,3,intArrayOf(0))
+        grid.bind(data)
+        assertEquals(listOf(0,3,5,8), grid.starts)
+        fun move(code: Int) = grid.key(code,true,0)
+        move(22); move(22); move(20)
+        assertEquals(4, grid.index)
+        move(20)
+        assertEquals(6, grid.index)
+        move(19)
+        assertEquals(4, grid.index)
+        grid.hasGuide = true
+        var opened = -1
+        grid.guide = { opened = it }
+        move(22); move(23)
+        assertEquals(4, opened)
+        move(21)
+        assertFalse(grid.guideButton)
+        grid.bind(data.drop(1))
+        assertEquals("4",grid.items[grid.index].id)
+        grid.bind(data.take(2))
+        assertEquals(1,grid.index)
+    }
+
+    @Test fun compactChannelUpdatesProgrammesWithoutResettingSelection() {
+        val schedule = ChannelSchedule(emptyList(),"",listOf(
+            EpgProgramme(0,100,"早间新闻"),EpgProgramme(100,200,"天气预报")))
+        val entry = ChannelPresentation("频道","央视",id = "c",hasGuideSource = true)
+        val guide = LiveGuideUiState(schedules = mapOf("c" to schedule))
+        val item = entry.tile(guide,50,true)
+        assertFalse(item.details!!.isInitialized())
+        val first = item.details.value
+        assertEquals(.5f,first.progress,.001f)
+        assertTrue(first.line.contains("早间新闻"))
+        assertTrue(first.next.contains("天气预报"))
+        assertTrue(first.badge.contains("正在播放"))
+        val second = entry.tile(guide,100,false).details!!.value
+        assertTrue(second.line.contains("天气预报"))
+        assertEquals("",second.next)
+        val list = TileViewport(TileKind.PROGRAMME,1,intArrayOf(0))
+        list.bind(List(40) { TvTile("$it","节目$it") })
+        list.jump(25)
+        list.key(20,true,0)
+        list.bind(list.items.map { it.copy(playing = it.id == "28") })
+        assertEquals(26,list.index)
+    }
+
+    @Config(qualifiers = "w960dp-h540dp-land-mdpi")
+    @Test fun compactSearchCardsNavigateAndOpen() {
+        lateinit var input: InputModeManager
+        var chosen = ""
+        compose.setContent {
+            input = LocalInputModeManager.current
+            WatchTheme { CompositionLocalProvider(LocalTvMode provides true,LocalCompactHome provides true,
+                LocalWideMode provides true,LocalStudioScale provides .5f) {
+                Box(Modifier.requiredSize(960.dp,540.dp)) {
+                    StudioTvSearchContent(AppState(home = Home(banners = movies)),{_,_->},{ chosen = it.id },{},{},{},{})
+                }
+            } }
+        }
+        compose.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
+        compose.onNodeWithTag("tv-search-results").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+            .performKeyInput { pressKey(Key.DirectionRight); pressKey(Key.DirectionDown); pressKey(Key.DirectionCenter) }
+        compose.runOnIdle { assertEquals("5",chosen) }
+    }
+
+    @Config(qualifiers = "w960dp-h540dp-land-mdpi")
+    @Test fun compactHistoryAndFavoritesNavigateAndOpen() {
+        lateinit var input: InputModeManager
+        var chosen = ""
+        var history by mutableStateOf(true)
+        val state = AppState(history = movies.map { WatchRecord(it,"line",0,10000,60000) },favorites = movies)
+        compose.setContent {
+            input = LocalInputModeManager.current
+            WatchTheme { CompositionLocalProvider(LocalTvMode provides true,LocalCompactHome provides true,
+                LocalWideMode provides true,LocalStudioScale provides .5f) {
+                Box(Modifier.requiredSize(960.dp,540.dp)) {
+                    if (history) StudioHistoryContent(state,{ chosen = it.id },{})
+                    else StudioProfileContent(state,{ chosen = it.id },{},onRemoveFavorite = {})
+                }
+            } }
+        }
+        compose.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
+        compose.onNodeWithTag("history-grid").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+            .performKeyInput { pressKey(Key.DirectionRight); pressKey(Key.DirectionDown); pressKey(Key.DirectionCenter) }
+        compose.runOnIdle { assertEquals("6",chosen); history = false }
+        compose.onNodeWithTag("favorites-rail").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+            .performKeyInput { repeat(8) { pressKey(Key.DirectionRight) }; pressKey(Key.DirectionCenter) }
+        compose.runOnIdle { assertEquals("8",chosen) }
+        compose.onNodeWithText("编辑").performClick()
+        compose.onNodeWithTag("favorites-rail").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+            .performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.onNodeWithContentDescription("样例9").assertExists()
+        compose.onNodeWithText("撤销").assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.onNodeWithContentDescription("样例9").assertIsFocused()
+    }
+
+    @Config(qualifiers = "w960dp-h540dp-land-mdpi")
     @Test fun tvLibraryCanvasEntersNearestPosterAndCrossesPageBreaks() {
         lateinit var input: InputModeManager
         var chosen = ""

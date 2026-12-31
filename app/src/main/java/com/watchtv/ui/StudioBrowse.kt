@@ -546,7 +546,17 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
         else item {
             val wide = LocalWideMode.current
             val focusGutter = posterFocusGutter()
-            LazyRow(Modifier.fillMaxWidth().testTag("favorites-rail"), contentPadding = PaddingValues(horizontal = horizontal, vertical = maxOf(6.dp, focusGutter)),
+            if (wide && LocalCompactHome.current) {
+                val tiles = rememberTiles(TileKind.RAIL,1)
+                val data = remember(favorites) { favorites.map { TvTile(it.id,it.name,it) } }
+                TvTiles(tiles, data, Modifier.fillMaxWidth().height((397 * LocalStudioScale.current).dp)
+                    .testTag("favorites-rail").focusRequester(edits.tiles), editing = edits.editing, left = LocalMenuFocus.current,
+                    onHold = if (onRemoveFavorite == null) null else ({ _ -> edits.editing = !edits.editing })) { i ->
+                    val movie = favorites[i]
+                    if (edits.editing && onRemoveFavorite != null) edits.pending[movie.id] = { onRemoveFavorite(movie) }
+                    else onMovie(movie)
+                }
+            } else LazyRow(Modifier.fillMaxWidth().testTag("favorites-rail"), contentPadding = PaddingValues(horizontal = horizontal, vertical = maxOf(6.dp, focusGutter)),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(favorites, key = { it.id }) { movie ->
                     val motion = if (LocalInteractionEffects.current) Modifier.animateItem() else Modifier
@@ -692,6 +702,34 @@ fun StudioHistoryContent(state: AppState, onMovie: (Movie) -> Unit, onClearHisto
         if (history.isEmpty()) {
             if (headerInGrid) Box(Modifier.padding(horizontal = focusGutter).padding(top = if (wide) (80 * LocalStudioScale.current).dp else 0.dp)) { StudioSection(title) }
             PageEmptyState("history", "暂无观看历史", "播放影片后，观看记录会出现在这里", Modifier.weight(1f).testTag("history-grid"))
+        } else if (wide && LocalCompactHome.current) {
+            val tiles = rememberTiles(TileKind.RECORD,5)
+            PageReselectEffect { tiles.jump(0) }
+            val data = remember(history,state.viewer == null) {
+                (if (state.viewer == null) history.take(30) else history).map { record ->
+                    TvTile(record.movie.id,record.movie.name,record.movie,details = lazy(LazyThreadSafetyMode.NONE) {
+                        TvTile(record.movie.id,record.movie.name,record.movie,
+                        "第${record.episode + 1}集 · ${timeLabel(record.positionMs)} / ${timeLabel(record.durationMs)}",
+                        progress = if (record.durationMs > 0) record.positionMs.toFloat()/record.durationMs else 0f)
+                    })
+                }
+            }
+            Row(Modifier.padding(top = (80 * LocalStudioScale.current).dp).padding(horizontal = focusGutter),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                FocusButton(editLabel, compact = true, onClick = toggle)
+                Spacer(Modifier.width(10.dp))
+                FocusButton("清空", compact = true, onClick = clear)
+            }
+            TvTiles(tiles,data,Modifier.weight(1f).fillMaxWidth().testTag("history-grid").focusRequester(edits.tiles)
+                .then(if (latestRecordFocus == null) Modifier else Modifier.focusRequester(latestRecordFocus))
+                .then(if (returnFocus == null) Modifier else Modifier.focusRequester(returnFocus)),
+                editing = edits.editing, left = LocalMenuFocus.current,
+                onHold = { edits.editing = !edits.editing }) { i ->
+                val movie = history[i].movie
+                if (edits.editing) edits.pending[movie.id] = { onRemoveHistory(movie.id) }
+                else onMovie(movie)
+            }
         } else LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.weight(1f).fillMaxWidth().testTag("history-grid"), state = grid,
             contentPadding = if (wide) PaddingValues(start = focusGutter, end = focusGutter, top = (80 * LocalStudioScale.current).dp, bottom = 24.dp) else PaddingValues(focusGutter), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (headerInGrid) item(span = { GridItemSpan(maxLineSpan) }) {
@@ -753,6 +791,7 @@ private fun HistoryCard(edits: CardEdits, record: WatchRecord, modifier: Modifie
 }
 
 private class CardEdits {
+    val tiles = FocusRequester()
     var editing by mutableStateOf(false)
     val pending = mutableStateMapOf<String, () -> Unit>()
     fun undo() { pending.clear() }
@@ -782,11 +821,23 @@ private fun rememberCardEdits(state: AppState): CardEdits {
 @Composable
 private fun RemovalNotice(edits: CardEdits, favorite: Boolean) {
     val count = edits.pending.size
-    if (count == 0 || !LocalPageActive.current) return
+    val active = LocalPageActive.current
+    val compact = LocalCompactHome.current
+    var restore by remember(edits) { mutableStateOf(false) }
+    LaunchedEffect(count, active, restore) {
+        if (!active) restore = false
+        else if (count == 0 && restore) {
+            withFrameNanos { }
+            runCatching { edits.tiles.requestFocus() }
+            restore = false
+        }
+    }
+    if (count == 0 || !active) return
     key(count) {
         val title = if (favorite) "已取消收藏" else "已删除观看记录"
         FeedbackPill(if (count == 1) title else "$title · $count 项",
-            if (favorite) "favorite" else "trash", edits::undo, 4500L, edits::commit)
+            if (favorite) "favorite" else "trash", edits::undo, 4500L,
+            onUndoExit = { restore = compact }, finished = edits::commit)
     }
 }
 
@@ -837,7 +888,7 @@ internal fun AutoPageOnEnd(state: AppState, signature: String, grid: LazyGridSta
 }
 
 @Composable
-private fun AutoPageOnEnd(state: AppState, signature: String, onMore: () -> Unit,
+internal fun AutoPageOnEnd(state: AppState, signature: String, onMore: () -> Unit,
     rearmAfterLeavingEdge: Boolean = false, visibleItems: () -> Pair<Int, Int>) {
     val active = LocalPageActive.current
     var requested by remember(signature, active) { mutableIntStateOf(-1) }

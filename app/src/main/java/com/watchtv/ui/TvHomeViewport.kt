@@ -1,6 +1,7 @@
 package com.watchtv.ui
 
 import android.content.Context
+import android.os.SystemClock
 import android.graphics.*
 import android.graphics.drawable.Drawable
 import android.text.TextPaint
@@ -190,7 +191,7 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
     private val wideScrim = scrim(160f)
     private val tallScrim = scrim(352f)
     private val cropMatrix = Matrix()
-    private val shade = Bitmap.createBitmap(320,180,Bitmap.Config.ARGB_8888).also {
+    private val shade by lazy(LazyThreadSafetyMode.NONE) { Bitmap.createBitmap(320,180,Bitmap.Config.ARGB_8888).also {
         val c = Canvas(it)
         val p = Paint()
         p.shader = LinearGradient(0f,0f,320f,0f,
@@ -200,7 +201,7 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         p.shader = LinearGradient(0f,0f,0f,180f,
             intArrayOf(0x57000000,0,0x44000000,0xff080b12.toInt()),floatArrayOf(0f,.2f,.56f,1f),Shader.TileMode.CLAMP)
         c.drawPaint(p)
-    }
+    } }
     private val bounds = RectF()
     private val auto = object : Runnable {
         override fun run() {
@@ -351,6 +352,7 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        tiles?.let { it.place(false); return }
         geometry()
         if (banners.isNotEmpty()) resetMotion()
     }
@@ -544,16 +546,10 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         strip(0,banners,edgeY-188)
     }
 
-    private fun Canvas.card(m: Movie, x: Float, y: Float, banner: Boolean) {
-        val w = if (banner) 284f else 239f
-        val h = if (banner) 160f else 352f
-        val card = cardData(m)
-        val key = if (banner) card.wide else card.poster
+    private fun Canvas.tileArtwork(key: Pair<String, PosterSize>, w: Float, h: Float) {
         visible.add(key)
         val cover = if (key.first.isEmpty()) null else request(key)
         val bitmap = (cover?.image as? android.graphics.drawable.BitmapDrawable)?.bitmap
-        save()
-        translate(x,y)
         paint.alpha = 255
         paint.isFilterBitmap = true
         if (bitmap != null) {
@@ -568,6 +564,16 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
             paint.shader = shader
             drawRoundRect(0f,0f,w,h,13f,13f,paint)
         } else photo(cover?.image,0f,0f,w,h,13f)
+        paint.shader = null
+    }
+
+    private fun Canvas.card(m: Movie, x: Float, y: Float, banner: Boolean) {
+        val w = if (banner) 284f else 239f
+        val h = if (banner) 160f else 352f
+        val card = cardData(m)
+        save()
+        translate(x,y)
+        tileArtwork(if (banner) card.wide else card.poster,w,h)
         paint.shader = if (banner) wideScrim else tallScrim
         drawRoundRect(0f,h * .34f,w,h,13f,13f,paint)
         paint.shader = null
@@ -576,7 +582,7 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         if (!banner) {
             label(m.subTitle.ifBlank { m.category },x+14,y+h-16,20f,w-89,muted)
             label(m.year,x+w-64,y+h-16,20f,56f,muted)
-            if (m.score.isNotBlank()) {
+            if (m.score.isNotBlank() && tiles?.editing != true) {
                 paint.color = 0xffffc235.toInt()
                 drawRoundRect(x+w-64,y+12,x+w-10,y+46,9f,9f,paint)
                 label(m.score,x+w-56,y+37,21f,45f,Color.BLACK,true)
@@ -739,7 +745,133 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         if (grid.scroll.moving(now) || grid.zoom.moving(now)) postInvalidateOnAnimation()
     }
 
+    internal var tiles: TileViewport? = null
+
+    private fun Canvas.tileBody(state: TileViewport, tile: TvTile, selected: Boolean) {
+        val kind = state.kind
+        val w = kind.width
+        val h = kind.height
+        val accent = 0xff86d5ff.toInt()
+        if (kind == TileKind.POSTER || kind == TileKind.RAIL) {
+            card(requireNotNull(tile.movie),0f,0f,false)
+        } else {
+            paint.color = when {
+                selected -> 0xff304660.toInt()
+                tile.playing -> 0xff1d3554.toInt()
+                else -> 0xff1b202d.toInt()
+            }
+            drawRoundRect(0f,0f,w,h,16f,16f,paint)
+            when (kind) {
+                TileKind.RECORD -> {
+                    val key = cardData(requireNotNull(tile.movie)).wide
+                    tileArtwork(key,w,180f)
+                    label(tile.title,14f,212f,24f,w-28,bold=true)
+                    label(tile.line,14f,241f,19f,w-28,muted)
+                }
+                TileKind.PROGRAMME -> {
+                    label(tile.line,18f,46f,24f,78f,if (tile.playing) accent else muted)
+                    label(tile.title,108f,46f,25f,w-122,bold=tile.playing)
+                    label(tile.next,108f,83f,20f,w-122,if (tile.playing) accent else muted)
+                }
+                TileKind.CHANNEL -> {
+                    var logo: Drawable? = null
+                    for (url in tile.logos) {
+                        if (url.isBlank()) continue
+                        val key = url to PosterSize.LOGO
+                        visible.add(key)
+                        val art = request(key)
+                        logo = art.image
+                        if (!art.failed) break
+                    }
+                    if (logo != null && logo.intrinsicWidth > 0 && logo.intrinsicHeight > 0) {
+                        val ratio = min(70f/logo.intrinsicWidth,54f/logo.intrinsicHeight)
+                        val dw = (logo.intrinsicWidth*ratio).roundToInt()
+                        val dh = (logo.intrinsicHeight*ratio).roundToInt()
+                        logo.setBounds(52-dw/2,48-dh/2,52+dw/2,48+dh/2)
+                        logo.draw(this)
+                    } else label(tile.title.take(2),18f,55f,24f,70f,accent,true)
+                    val end = if (state.hasGuide) 295f else w-18
+                    label(tile.title,99f,47f,27f,end-99,bold=true)
+                    label(tile.badge,99f,77f,19f,end-99,if (tile.playing) accent else muted)
+                    if (state.hasGuide) {
+                        val hot = selected && state.guideButton
+                        paint.color = if (hot) accent else 0xff394456.toInt()
+                        drawRoundRect(304f,20f,405f,76f,27f,27f,paint)
+                        label("节目单",321f,56f,22f,78f,if (hot) Color.BLACK else Color.WHITE,true)
+                    }
+                    label(tile.line,18f,116f,23f,w-36)
+                    label(tile.next,18f,151f,21f,w-36,muted)
+                }
+                else -> Unit
+            }
+            if (tile.progress >= 0f) {
+                val y = if (kind == TileKind.RECORD) 176f else h-14f
+                paint.color = 0x48ffffff
+                drawRect(12f,y,w-12f,y+4f,paint)
+                paint.color = accent
+                drawRect(12f,y,12f+(w-24f)*tile.progress.coerceIn(0f,1f),y+4f,paint)
+            }
+        }
+        if (state.editing) {
+            paint.color = 0xffff453a.toInt()
+            drawCircle(w-30,30f,23f,paint)
+            paint.color = Color.WHITE
+            drawRoundRect(w-42,27f,w-18,33f,3f,3f,paint)
+        }
+        if (selected && !state.guideButton) ring(0f,0f,w,h,14f)
+    }
+
+    private fun drawTiles(canvas: Canvas, state: TileViewport) {
+        if (state.items.isEmpty()) return
+        val now = SystemClock.uptimeMillis()
+        val scale = state.scale(width,height)
+        if (scale <= 0f) return
+        val offset = state.scroll.sample(now)
+        val extent = (if (state.rail) width else height) / scale
+        val first = (offset/state.stride).toInt().coerceIn(state.starts.indices)
+        val last = ((offset+extent)/state.stride).toInt()
+        val begin = if (state.rail) (offset/state.stride).toInt() else state.starts[first]
+        val end = if (state.rail) min(state.items.size,last+1) else state.starts.getOrNull(last+1) ?: state.items.size
+        visible.clear()
+        canvas.save()
+        canvas.scale(scale,scale)
+        if (state.rail) canvas.translate(-offset,0f) else canvas.translate(0f,-offset)
+        val k = state.kind
+        for (i in begin until end) {
+            val r = state.rowOf[i]
+            val c = i-state.starts[r]
+            val selected = state.focused && i == state.index
+            canvas.save()
+            canvas.translate(c*(k.width+k.gap)+k.gap/2,r*(k.height+k.gap)+k.gap/2)
+            if (selected) {
+                val amount = 1f + min(.06f,(k.gap-10)/max(k.width,k.height))*state.zoom.sample(now)
+                canvas.scale(amount,amount,k.width/2,k.height/2)
+            }
+            val item = state.items[i]
+            canvas.tileBody(state,item.details?.value ?: item,selected)
+            canvas.restore()
+        }
+        canvas.restore()
+        if (running && !state.scroll.moving(now) && k != TileKind.CHANNEL && k != TileKind.PROGRAMME) {
+            var queued = false
+            for (i in end until min(end+state.columns,state.items.size)) {
+                val movie = state.items[i].movie ?: continue
+                val key = if (k == TileKind.RECORD) cardData(movie).wide else cardData(movie).poster
+                if (key.first.isEmpty()) continue
+                visible.add(key)
+                if (!queued && !art.containsKey(key)) {
+                    request(key)
+                    queued = true
+                    postInvalidateOnAnimation()
+                }
+            }
+        }
+        trimPosters()
+        if (state.scroll.moving(now) || state.zoom.moving(now)) postInvalidateOnAnimation()
+    }
+
     override fun onDraw(canvas: Canvas) {
+        tiles?.let { drawTiles(canvas,it); return }
         library?.let { drawLibrary(canvas, it); return }
         if (banners.isEmpty()) return
         canvas.save()

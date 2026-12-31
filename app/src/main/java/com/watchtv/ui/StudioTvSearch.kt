@@ -135,7 +135,8 @@ internal fun StudioTvSearchContent(state: AppState, onSearch: (String, String) -
     var previous by rememberSaveable { mutableStateOf(signature) }
     LaunchedEffect(signature) { if (previous != signature) { grid.scrollToItem(0); previous = signature } }
     PageReselectEffect { animated -> if (animated) grid.animateScrollToItem(0) else grid.scrollToItem(0) }
-    if (ready) AutoPageOnEnd(state, "${state.server}|search|$signature", grid, onMore)
+    val compact = tv && LocalCompactHome.current && visible.isNotEmpty()
+    if (ready && !compact) AutoPageOnEnd(state, "${state.server}|search|$signature", grid, onMore)
     val shell = LocalT9Visible.current
     if (pageActive && openedGroup != null) DisposableEffect(shell) {
         shell?.value = true
@@ -228,6 +229,17 @@ internal fun StudioTvSearchContent(state: AppState, onSearch: (String, String) -
                 if (visible.isEmpty() && !(results && (!ready || state.busy))) {
                     PageEmptyState("search", if (results) "没有找到相关影片" else "搜索影视",
                         if (results) "换个关键词试试" else "输入关键词后按确认或回车搜索", Modifier.weight(1f).testTag("tv-search-results"))
+                } else if (compact) {
+                    val tiles = rememberTiles(TileKind.POSTER,4,signature)
+                    val data = remember(visible) { visible.map { TvTile(it.id,it.name,it) } }
+                    var index by remember(tiles) { mutableIntStateOf(tiles.index) }
+                    PageReselectEffect { tiles.jump(0); index = 0 }
+                    if (ready) AutoPageOnEnd(state,signature,onMore) { (index+8) to visible.size }
+                    TvTiles(tiles,data,Modifier.weight(1f).fillMaxWidth().testTag("tv-search-results")
+                        .focusRequester(firstResult), left = ::focusInput,
+                        onChange = { index = it }, onHold = { onPlay(visible[it]) }) { onMovie(visible[it]) }
+                    if (results && ready && state.pageError != null) PageRetry(onMore)
+                    if (results && (!ready || state.busy)) Text("正在搜索…", color = Muted)
                 } else BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                     val columns = (maxWidth / (300 * unit).dp.coerceAtLeast(140.dp)).toInt().coerceIn(1, 5)
                     val gap = 12.dp

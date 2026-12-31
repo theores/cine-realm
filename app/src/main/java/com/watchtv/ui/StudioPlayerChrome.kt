@@ -331,14 +331,22 @@ fun StudioPlayerChrome(info: PlayInfo, position: Long, duration: Long, playing: 
                             val groups = remember(liveChannels) { liveChannels.map { it.group }.distinct() }
                             val groupList = rememberLazyListState()
                             val channelList = rememberLazyListState()
+                            val compactChannels = tv && LocalCompactHome.current
+                            val channelTiles = rememberTiles(TileKind.CHANNEL,1)
                             val channelFocus = remember { FocusRequester() }
                             val currentChannelFocus = remember { FocusRequester() }
                             val selectedGroupFocus = remember { FocusRequester() }
                             val channels = remember(liveChannels) { liveChannels.groupBy { it.group }.values.flatten() }
+                            fun groupIndex(name: String) = channels.indexOfFirst { it.group == name }.coerceAtLeast(0)
+                            suspend fun showGroup(name: String) {
+                                val at = groupIndex(name)
+                                if (compactChannels) channelTiles.jump(at) else channelList.scrollToItem(at)
+                            }
                             var directoryFocused by remember { mutableStateOf(false) }
                             val channelScope = rememberCoroutineScope()
                             var pendingGroupPreview by remember { mutableStateOf<Job?>(null) }
-                            LaunchedEffect(channels) {
+                            LaunchedEffect(channels,compactChannels) {
+                                if (compactChannels) return@LaunchedEffect
                                 snapshotFlow { channelList.firstVisibleItemIndex }.collect { index ->
                                     if (!tv || !directoryFocused) channels.getOrNull(index)?.let { group = it.group }
                                 }
@@ -346,7 +354,7 @@ fun StudioPlayerChrome(info: PlayInfo, position: Long, duration: Long, playing: 
                             LaunchedEffect(panel, channels, info.movie.id) {
                                 if (groups.isNotEmpty()) groupList.scrollToItem(groups.indexOf(group).coerceAtLeast(0))
                                 val index = channels.indexOfFirst { "live:${it.id}" == info.movie.id }.coerceAtLeast(0)
-                                if (channels.isNotEmpty()) channelList.scrollToItem(index)
+                                if (compactChannels) channelTiles.jump(index) else if (channels.isNotEmpty()) channelList.scrollToItem(index)
                                 if (tv && panel == "channels") {
                                     withFrameNanos { }
                                     if (!runCatching { currentChannelFocus.requestFocus() }.getOrDefault(false)) {
@@ -364,7 +372,8 @@ fun StudioPlayerChrome(info: PlayInfo, position: Long, duration: Long, playing: 
                                                     pendingGroupPreview?.cancel()
                                                     pendingGroupPreview = channelScope.launch {
                                                         delay(LiveGroupPreviewDelayMs)
-                                                        channelList.requestScrollToItem(channels.indexOfFirst { channel -> channel.group == name }.coerceAtLeast(0))
+                                                        if (compactChannels) channelTiles.jump(groupIndex(name))
+                                                        else channelList.requestScrollToItem(groupIndex(name))
                                                     }
                                                 }
                                             }.onPreviewKeyEvent {
@@ -373,7 +382,7 @@ fun StudioPlayerChrome(info: PlayInfo, position: Long, duration: Long, playing: 
                                                     if (pendingGroupPreview?.isActive == true) {
                                                         pendingGroupPreview?.cancel()
                                                         channelScope.launch {
-                                                            channelList.scrollToItem(channels.indexOfFirst { channel -> channel.group == name }.coerceAtLeast(0))
+                                                            showGroup(name)
                                                             withFrameNanos { }
                                                             channelFocus.requestFocus()
                                                         }
@@ -384,11 +393,35 @@ fun StudioPlayerChrome(info: PlayInfo, position: Long, duration: Long, playing: 
                                             selected = name == group) {
                                             group = name
                                             pendingGroupPreview?.cancel()
-                                            channelScope.launch { channelList.scrollToItem(channels.indexOfFirst { it.group == name }.coerceAtLeast(0)) }
+                                            channelScope.launch { showGroup(name) }
                                         }
                                     }
                                 }
-                                LazyColumn(Modifier.weight(1f).fillMaxHeight().focusRequester(channelFocus).focusGroup(), state = channelList,
+                                if (compactChannels && channels.isNotEmpty()) {
+                                    val data = remember(channels, guideState.schedules, guideState.nowMs, guideState.loading,
+                                        guideState.failed, info.movie.id, playing, session?.buffering, error) {
+                                        val now = guideState.nowMs.takeIf { it > 0 } ?: System.currentTimeMillis()
+                                        channels.map { channel ->
+                                            ChannelPresentation(channel.name, channel.group, id = channel.id,
+                                                logos = channelLogos(channel,guideState), schedule = guideState.schedules[channel.id],
+                                                epgHint = guideState.hint(channel)).tile(guideState,now,
+                                                "live:${channel.id}" == info.movie.id && playing && session?.buffering != true && error == null)
+                                        }
+                                    }
+                                    TvTiles(channelTiles,data,Modifier.weight(1f).fillMaxHeight()
+                                        .focusRequester(channelFocus).focusRequester(currentChannelFocus),
+                                        left = { runCatching { selectedGroupFocus.requestFocus() } },
+                                        onChange = { i ->
+                                            val name = channels[i].group
+                                            if (name != group) {
+                                                group = name
+                                                groupList.requestScrollToItem(groups.indexOf(name).coerceAtLeast(0))
+                                            }
+                                        }, onGuide = { guideChannel = channels[it] }) {
+                                        onChannel(channels[it])
+                                        panel = ""
+                                    }
+                                } else LazyColumn(Modifier.weight(1f).fillMaxHeight().focusRequester(channelFocus).focusGroup(), state = channelList,
                                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(channels, key = { it.id }) { channel ->
                                         val selected = "live:${channel.id}" == info.movie.id
