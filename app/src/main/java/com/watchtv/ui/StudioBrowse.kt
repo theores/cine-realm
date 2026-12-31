@@ -34,7 +34,7 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
@@ -467,10 +467,18 @@ private fun FilterRow(label: String, options: List<Pair<String, String>>, select
                 val posterEntry = if (grid == null) Modifier else {
                     val source = remember { FocusRequester() }
                     DisposableEffect(grid, source) {
-                        onDispose { if (grid.returnTo === source) grid.returnTo = null }
+                        onDispose {
+                            grid.filters.remove(source)
+                            if (grid.returnTo === source) grid.returnTo = null
+                        }
                     }
                     val center = remember { FloatArray(1) }
-                    Modifier.focusRequester(source).onGloballyPositioned { center[0] = it.boundsInRoot().center.x }
+                    Modifier.focusRequester(source).onGloballyPositioned {
+                        val x = it.positionInRoot().x + it.size.width / 2f
+                        center[0] = x
+                        if (x in grid.left..(grid.left + grid.view.width)) grid.filters[source] = x
+                        else grid.filters.remove(source)
+                    }
                         .onPreviewKeyEvent {
                             if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown && grid.movies.isNotEmpty()) {
                                 grid.enter(center[0], source)
@@ -538,7 +546,7 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
         item { Box(Modifier.padding(horizontal = horizontal)) {
             StudioSection(if (state.viewer == null && favorites.isNotEmpty()) "我的收藏 (${favorites.size}部)" else "我的收藏",
                 if (onRemoveFavorite != null && state.favorites.isNotEmpty()) (if (edits.editing) "完成" else "编辑") else null,
-                { edits.editing = !edits.editing })
+                { edits.toggle() })
         } }
         if (favorites.isEmpty()) item {
             EmptyCollection(Modifier.padding(horizontal = horizontal)) { onAccount(com.watchtv.Screen.LIBRARY) }
@@ -551,7 +559,7 @@ fun StudioProfileContent(state: AppState, onMovie: (Movie) -> Unit, onSettings: 
                 val data = remember(favorites) { favorites.map { TvTile(it.id,it.name,it) } }
                 TvTiles(tiles, data, Modifier.fillMaxWidth().height((397 * LocalStudioScale.current).dp)
                     .testTag("favorites-rail").focusRequester(edits.tiles), editing = edits.editing, left = LocalMenuFocus.current,
-                    onHold = if (onRemoveFavorite == null) null else ({ _ -> edits.editing = !edits.editing })) { i ->
+                    onHold = if (onRemoveFavorite == null) null else ({ _ -> edits.toggle() })) { i ->
                     val movie = favorites[i]
                     if (edits.editing && onRemoveFavorite != null) edits.pending[movie.id] = { onRemoveFavorite(movie) }
                     else onMovie(movie)
@@ -666,7 +674,7 @@ fun StudioHistoryContent(state: AppState, onMovie: (Movie) -> Unit, onClearHisto
         else state.history.filterNot { it.movie.id in edits.pending || it.movie.id in state.removingHistory }
     }
     val editLabel = if (edits.editing) "完成" else "编辑"
-    val toggle = { edits.editing = !edits.editing }
+    val toggle = { edits.toggle() }
     var clearHistory by remember { mutableStateOf(false) }
     val grid = rememberLazyGridState()
     val latestRecordFocus = LocalPreferredContentFocus.current
@@ -708,9 +716,7 @@ fun StudioHistoryContent(state: AppState, onMovie: (Movie) -> Unit, onClearHisto
             val data = remember(history,state.viewer == null) {
                 (if (state.viewer == null) history.take(30) else history).map { record ->
                     TvTile(record.movie.id,record.movie.name,record.movie,details = lazy(LazyThreadSafetyMode.NONE) {
-                        TvTile(record.movie.id,record.movie.name,record.movie,
-                        "第${record.episode + 1}集 · ${timeLabel(record.positionMs)} / ${timeLabel(record.durationMs)}",
-                        progress = if (record.durationMs > 0) record.positionMs.toFloat()/record.durationMs else 0f)
+                        TvTile(record.movie.id, record.movie.name, record.movie, record.playbackLabel(), progress = record.fraction())
                     })
                 }
             }
@@ -725,7 +731,7 @@ fun StudioHistoryContent(state: AppState, onMovie: (Movie) -> Unit, onClearHisto
                 .then(if (latestRecordFocus == null) Modifier else Modifier.focusRequester(latestRecordFocus))
                 .then(if (returnFocus == null) Modifier else Modifier.focusRequester(returnFocus)),
                 editing = edits.editing, left = LocalMenuFocus.current,
-                onHold = { edits.editing = !edits.editing }) { i ->
+                onHold = { edits.toggle() }) { i ->
                 val movie = history[i].movie
                 if (edits.editing) edits.pending[movie.id] = { onRemoveHistory(movie.id) }
                 else onMovie(movie)
@@ -778,19 +784,23 @@ private fun HistoryCard(edits: CardEdits, record: WatchRecord, modifier: Modifie
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
                 StudioPoster(record.movie, Modifier.fillMaxSize(), backdrop = true, size = PosterSize.WIDE_CARD)
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = .2f))) {
-                    val progress = if (record.durationMs > 0) record.positionMs.toFloat() / record.durationMs else 0f
+                    val progress = record.fraction()
                     Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().background(Mint))
                 }
             }
             Text(record.movie.name, Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp), fontSize = 13.sp,
                 fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("第${record.episode + 1}集 · ${timeLabel(record.positionMs)} / ${timeLabel(record.durationMs)}",
+            Text(record.playbackLabel(),
                 Modifier.padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 10.dp), color = Muted, fontSize = 11.sp, maxLines = 1)
         }
     }
 }
 
+private fun WatchRecord.playbackLabel() = "第${episode + 1}集 · ${timeLabel(positionMs)} / ${timeLabel(durationMs)}"
+private fun WatchRecord.fraction() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f,1f) else 0f
+
 private class CardEdits {
+    fun toggle() { editing = !editing }
     val tiles = FocusRequester()
     var editing by mutableStateOf(false)
     val pending = mutableStateMapOf<String, () -> Unit>()
@@ -849,7 +859,7 @@ private fun RemovableCard(movie: Movie, modifier: Modifier, favorite: Boolean, e
     val removeLabel = if (favorite) "取消收藏 " + movie.name else "删除" + movie.name + "的观看记录"
     val delete: () -> Unit = { if (remove != null) edits.pending[movie.id] = remove }
     Box(modifier) {
-        content(if (remove == null) null else ({ edits.editing = !edits.editing })) {
+        content(if (remove == null) null else ({ edits.toggle() })) {
             when {
                 !editing -> play()
                 remote -> delete()

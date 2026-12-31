@@ -33,7 +33,7 @@ build_abi() {
     echo "$abi: compiling API 21"
     make -j2 > make.log 2>&1
     "$tool/clang++.exe" --target="$target" -std=c++11 -shared -fPIC -O2 -fvisibility=hidden -static-libstdc++ \
-        -Wl,-z,max-page-size=16384 -Wl,-Bsymbolic -Wl,--no-undefined \
+        -Wl,-z,max-page-size=16384 -Wl,-Bsymbolic -Wl,--no-undefined -Wl,--gc-sections,--icf=safe,--exclude-libs,ALL \
         -I"$build" -idirafter "$source" "$work/upstream/ffmpeg_jni.cc" \
         -Wl,--start-group libavcodec/libavcodec.a libswresample/libswresample.a libavutil/libavutil.a -Wl,--end-group \
         -llog -landroid -lm -lz -o "$output/libffmpegJNI.so" > link.log 2>&1

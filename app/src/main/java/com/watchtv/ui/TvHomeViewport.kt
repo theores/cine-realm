@@ -59,12 +59,13 @@ internal fun compactHome(state: AppState, wide: Boolean) =
 
 // Row -1 is the action bar, 0 is the carousel, 1..n are shelves.
 @Composable
-internal fun TvHomeViewport(banners: List<Movie>, shelves: List<Shelf>, saved: Set<String>,
+internal fun TvHomeViewport(visit: Int, banners: List<Movie>, shelves: List<Shelf>, saved: Set<String>,
     detail: (Movie) -> Unit, category: (String) -> Unit, play: (Movie) -> Unit, favorite: (Movie) -> Unit) {
     val context = LocalContext.current
     val site = LocalPosterSite.current
     val position = rememberSaveable(site) { intArrayOf(0, 0, 0) }
     val deck = remember(context, site) { TvDeck(context, site, position) }
+    val currentVisit = remember(deck) { intArrayOf(visit) }
     val active = LocalPageActive.current
     val startup = LocalStartupHeroFocus.current
     val host = LocalView.current
@@ -109,6 +110,10 @@ internal fun TvHomeViewport(banners: List<Movie>, shelves: List<Shelf>, saved: S
             it.reduce = reduce
             it.effects = effects
             it.bind(banners, shelves, saved, inset)
+            if (active && currentVisit[0] != visit) {
+                currentVisit[0] = visit
+                it.top(resetHero = false)
+            }
         })
 }
 
@@ -254,7 +259,14 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         else -> shelf!!.movies.lastIndex + if (shelf!!.isCategory) 1 else 0
     }
 
-    fun top() { shelfOffsets.fill(0f); row = 0; hero = 0; column = 0; resetMotion(); changed() }
+    fun top(resetHero: Boolean = true) {
+        shelfOffsets.fill(0f)
+        row = 0
+        if (resetHero) hero = 0
+        column = hero
+        resetMotion()
+        changed()
+    }
 
     fun select() {
         if (banners.isEmpty()) return
@@ -393,6 +405,14 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         art[key]?.let { return it }
         val entry = Art()
         art[key] = entry
+        // Resolve already decoded covers before the first canvas frame.
+        val cached = PosterRepository.get(context).memoryCache?.get(
+            coil.memory.MemoryCache.Key("${key.first}@${key.second.name}")
+        )?.bitmap
+        if (cached != null && !cached.isRecycled) {
+            entry.image = android.graphics.drawable.BitmapDrawable(resources, cached)
+            return entry
+        }
         fun fetch(url: String, retry: Boolean) {
             val builder = PosterRepository.request(context, url, key.second, cacheUrl = key.first).newBuilder()
             entry.task = PosterRepository.get(context).enqueue(builder.listener(
@@ -889,8 +909,9 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         if (scroll <= -edgeY && row <= 0 && showShelfBackground) showShelfBackground = false
         if (vertical.moving(frameTime) || horizontal.moving(frameTime) || cursor.moving(frameTime) || zoom.moving(frameTime))
             postInvalidateOnAnimation()
+        // Keep the last visible hero strip and its single backdrop warm while browsing shelves.
+        backdropKey?.let { visible.add(it) }
         if (scroll < 0f) {
-            backdropKey?.let { visible.add(it) }
             canvas.save()
             canvas.translate(0f, -edgeY-scroll)
             canvas.clipRect(bounds)
@@ -916,7 +937,12 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
             }
         }
         canvas.restore()
-        if (scroll >= 0f) { backdrop = null; backdropKey = null }
+        if (scroll >= 0f) {
+            for (banner in banners) {
+                val key = cardData(banner).wide
+                if (key in art) visible.add(key)
+            }
+        }
         trimPosters()
     }
 

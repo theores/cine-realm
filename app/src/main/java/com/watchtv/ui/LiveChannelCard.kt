@@ -46,6 +46,7 @@ internal fun LiveChannelCard(entry: ChannelPresentation, selected: Boolean, modi
     val guideFocus = if (onGuide != null) remember { FocusRequester() } else null
     val tv = LocalTvMode.current
     val now = guide.nowMs.takeIf { it > 0 } ?: System.currentTimeMillis()
+    val summary = remember(channel, now) { channel.programmeSummary(now) }
     Column(modifier.fillMaxWidth().heightIn(min = if (wide) (180 * unit).dp.coerceAtLeast(88.dp) else 88.dp)
         .then(if (cardFocus != null) Modifier.focusRequester(cardFocus) else Modifier).onFocusChanged { focused = it.isFocused }
         .onPreviewKeyEvent {
@@ -71,12 +72,10 @@ internal fun LiveChannelCard(entry: ChannelPresentation, selected: Boolean, modi
             }, onGuide)
         }
         Row(Modifier.padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            ChannelProgrammeText(currentProgramme(channel.schedule, now, channel.programme.ifBlank { channel.epgHint }),
-                nextProgramme(channel.schedule, now), Modifier.weight(1f))
+            ChannelProgrammeText(summary.current, summary.next, Modifier.weight(1f))
             if (tv && selected) StudioBadge("正在播放", fontSize = 9)
         }
-        channel.schedule?.current(now)?.let { show ->
-            val fraction = ((now - show.startMs).toFloat() / (show.endMs - show.startMs).coerceAtLeast(1L)).coerceIn(0f, 1f)
+        summary.fraction?.let { fraction ->
             val track = androidx.compose.foundation.shape.RoundedCornerShape(50)
             Box(Modifier.padding(top = 7.dp).fillMaxWidth().height(3.dp).clip(track)
                 .background(Color.White.copy(.12f)).testTag("programme-progress").progressSemantics(fraction)) {

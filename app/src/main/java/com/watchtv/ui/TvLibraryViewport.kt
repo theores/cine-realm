@@ -46,7 +46,9 @@ internal class TvGridController(val view: TvDeck, private val position: IntArray
     private var initialized = false
     private var destination = 0f
     val entry = FocusRequester()
+    val filters = linkedMapOf<FocusRequester, Float>()
     var returnTo: FocusRequester? = null
+    private var entryColumn = -1
     var left = 0f
 
     init { view.library = this }
@@ -80,6 +82,7 @@ internal class TvGridController(val view: TvDeck, private val position: IntArray
         if (movies.isEmpty()) return
         returnTo = source
         index = (((x - left) / view.width) * 5).toInt().coerceIn(0,min(4,movies.lastIndex))
+        entryColumn = index
         entry.requestFocus()
     }
 
@@ -104,6 +107,7 @@ internal class TvGridController(val view: TvDeck, private val position: IntArray
         index = 0
         destination = 0f
         scroll.snap(0f)
+        updateHeader(0)
         view.invalidate()
     }
 
@@ -117,8 +121,11 @@ internal class TvGridController(val view: TvDeck, private val position: IntArray
             }
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (index % 5 < 4) index + 1 else return true
             KeyEvent.KEYCODE_DPAD_UP -> if (index >= 5) index - 5 else {
+                val x = left + (index + .5f) * view.width / 5
+                val source = returnTo?.takeIf { entryColumn == index && it in filters }
+                val target = source ?: filters.minByOrNull { abs(it.value - x) }?.key
                 top()
-                return returnTo?.requestFocus() == true
+                return target?.requestFocus() == true
             }
             KeyEvent.KEYCODE_DPAD_DOWN -> index + 5
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
@@ -155,9 +162,9 @@ internal fun TvLibraryViewport(state: AppState, query: String, onMovie: (Movie) 
     val menu = LocalMenuFocus.current
     val effects = LocalInteractionEffects.current
     val unit = LocalStudioScale.current
-    var header by remember { mutableIntStateOf(0) }
+    val measuredHeader = remember { IntArray(1) }
     var scroll by remember(grid) { mutableIntStateOf(0) }
-    var title by remember(grid) { mutableStateOf("") }
+    var title by remember(grid) { mutableStateOf(state.page.movies.getOrNull(grid.index)?.name.orEmpty()) }
     val page = state.page
     val canPage = page.current < page.pageCount && state.autoLoad
     var requested by remember(grid, active, state.pageError) { mutableIntStateOf(-1) }
@@ -172,7 +179,10 @@ internal fun TvLibraryViewport(state: AppState, query: String, onMovie: (Movie) 
     BoxWithConstraints(Modifier.fillMaxSize().testTag("library-grid")) {
         val heightLimit = maxHeight * .86f
         key(grid) { AndroidView(factory = { grid.view }, modifier = Modifier.fillMaxSize()
-            .onGloballyPositioned { grid.left = it.positionInRoot().x }
+            .onGloballyPositioned {
+                grid.left = it.positionInRoot().x
+                grid.bind(grid.movies, measuredHeader[0], grid.more)
+            }
             .then(if (restore == null) Modifier else Modifier.focusRequester(restore))
             .focusRequester(grid.entry).onFocusChanged { grid.focus(it.hasFocus) }
             .onPreviewKeyEvent {
@@ -183,15 +193,20 @@ internal fun TvLibraryViewport(state: AppState, query: String, onMovie: (Movie) 
                 onClick { grid.key(KeyEvent.KEYCODE_DPAD_CENTER,0,menu,onMovie) }
             }.focusable(enabled = page.movies.isNotEmpty()), update = {
                 it.running = active
-                grid.updateHeader = { y -> scroll = min(header,y) }
+                grid.updateHeader = { y -> scroll = min(grid.header,y) }
                 grid.describe = { name -> title = name }
                 grid.effects = effects
                 grid.fetch = { latestFetch() }
-                grid.bind(page.movies, header, canPage)
+                grid.bind(page.movies, measuredHeader[0], canPage)
             }) }
         Box(Modifier.fillMaxWidth().heightIn(max = heightLimit)
             .graphicsLayer { translationY = -scroll.toFloat() }
-            .onSizeChanged { header = it.height }
+            // Measure before the very first draw. Deferring to recomposition
+            // would briefly draw row one behind the filters at y=0.
+            .onSizeChanged {
+                measuredHeader[0] = it.height
+                grid.bind(grid.movies, it.height, grid.more)
+            }
             .verticalScroll(rememberScrollState())
             .padding(start = posterFocusGutter(), end = posterFocusGutter(), top = (80 * unit).dp)) {
             filters(grid)

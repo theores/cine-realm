@@ -16,7 +16,7 @@ enum class SyncSection(val label: String) {
     FILM("影视订阅"), LIVE("直播订阅"), FAVORITES("收藏"), HISTORY("观看记录"), SEARCH("搜索历史"), PREFERENCES("播放与应用偏好")
 }
 
-private val filmSyncKeys = setOf("server", "servers", "key", "protocol")
+private val filmSyncKeys = setOf("server", "servers", "key")
 
 private fun singleLiveSource(entries: JSONArray): JSONArray {
     val sources = EcoParser.objects(entries)
@@ -35,7 +35,7 @@ private fun syncSection(key: String) = when {
 class SettingsTransfer(context: Context) {
     companion object {
         const val MAX_BYTES = 4 * 1024 * 1024
-        private val types = mapOf("server" to "string", "key" to "string", "protocol" to "int", "servers" to "string",
+        private val types = mapOf("server" to "string", "key" to "string", "servers" to "string",
             "autoNext" to "boolean", "detailAutoPlay" to "boolean", "autoPreferLine" to "boolean", "autoLoad" to "boolean",
             "audioDecoderMode" to "string", "liveAutoSwitch" to "boolean", "startInLive" to "boolean", "playerClockMode" to "string", "showPlayerClock" to "boolean",
             "videoDecoderMode" to "string", "videoFit" to "string", "seekSeconds" to "int",
@@ -75,6 +75,7 @@ class SettingsTransfer(context: Context) {
             require(root.getString("app") == "com.watchtv" && root.getInt("version") == 1) { "不支持的同步数据版本" }
             val app = root.getJSONObject("settings")
             require(app.length() <= 500) { "设置项过多" }
+            app.remove("protocol") // Discard obsolete metadata in older settings exports.
             app.keys().forEach { key ->
                 require(key.length <= 2048 && type(key) != null) { "同步数据包含不允许的设置项" }
                 val entry = app.getJSONObject(key)
@@ -103,7 +104,6 @@ class SettingsTransfer(context: Context) {
             }
             fun string(key: String) = app.optJSONObject(key)?.getString("value").orEmpty()
             if (string("server").isNotBlank()) require(ServerConfig.parse(string("server")).origin == string("server")) { "软件源地址无效" }
-            app.optJSONObject("protocol")?.let { require(it.getInt("value") in 2..3) }
             if (string("servers").isNotBlank()) {
                 val servers = JSONArray(checkedJson(string("servers")))
                 require(servers.length() <= 10)

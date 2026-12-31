@@ -346,6 +346,9 @@ class V3InteractionTest {
         }
         compose.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
         val start = compose.onNodeWithText("默认")
+        compose.onNodeWithContentDescription("影片0").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+            .performKeyInput { pressKey(Key.DirectionUp) }
+        start.assertIsFocused()
         start.performSemanticsAction(SemanticsActions.RequestFocus) { it() }
             .performKeyInput { pressKey(Key.DirectionDown) }
         fun poster(index: Int) = compose.onNodeWithContentDescription("影片$index").assertIsFocused()
@@ -812,7 +815,7 @@ class V3InteractionTest {
     }
 
     @Config(qualifiers = "w960dp-h540dp-land-mdpi")
-    @Test fun compactTvKeepsHomeDeckAcrossLibraryVisitsUntilReselected() {
+    @Test fun compactTvKeepsHomeDeckButStartsAtTopAfterLibraryVisits() {
         val model = com.watchtv.AppViewModel(RuntimeEnvironment.getApplication(), false)
         val home = com.watchtv.Screen.HOME
         val library = com.watchtv.Screen.LIBRARY
@@ -838,7 +841,10 @@ class V3InteractionTest {
             compose.onNodeWithTag("library-grid").assertExists()
             shelf.assertDoesNotExist()
             compose.runOnIdle { state = state.copy(screen = home, pageEntries = state.pageEntries + ("HOME" to (visit + 1))) }
-            assertEquals(original, shelf.fetchSemanticsNode().id)
+            assertEquals(original, hero.fetchSemanticsNode().id)
+            hero.performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+            hero.performKeyInput { pressKey(Key.DirectionDown); pressKey(Key.DirectionDown); pressKey(Key.DirectionLeft) }
+            shelf.assertExists()
         }
         compose.runOnIdle { state = state.copy(pageTopRequests = mapOf("HOME" to 1)) }
         hero.assertExists()

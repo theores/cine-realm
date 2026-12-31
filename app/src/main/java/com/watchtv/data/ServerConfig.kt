@@ -5,7 +5,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 // viewerId distinguishes the original subscription (0), native guest (-1), and a signed-in account (>0).
 // Cookies are never included in server history or shareable URLs.
-data class ServerConfig(val origin: String, val key: String = "", val protocol: Int = 3, val viewerId: Long = 0) {
+data class ServerConfig(val origin: String, val key: String = "", val viewerId: Long = 0) {
     val scope: String get() = if (viewerId > 0) "$origin#viewer=$viewerId" else origin
     val subscriptionUrl: String get() = if (key.isEmpty()) origin else endpoint("provide/app", mapOf("key" to key)).toString()
     internal fun resolveMedia(path: String): String {

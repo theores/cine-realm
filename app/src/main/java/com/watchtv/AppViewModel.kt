@@ -46,7 +46,6 @@ data class AppState(
     val busy: Boolean = false,
     val error: String? = null,
     val server: String = "",
-    val protocol: Int = 3,
     val home: Home = Home(),
     val loadingHome: Boolean = false,
     val restoringViewer: Boolean = false,
@@ -557,7 +556,7 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
         val local = withContext(Dispatchers.IO) {
             AppState(screen = Screen.STARTUP, configured = true, server = current.config.origin,
                 settingsRevision = state.value.settingsRevision,
-                viewer = account?.viewer, restoringViewer = account != null && account.viewer == null, protocol = current.config.protocol,
+                viewer = account?.viewer, restoringViewer = account != null && account.viewer == null,
                 favorites = if (account == null && !launchLive) store.favorites(current.config.scope) else emptyList(),
                 history = if (account == null && !launchLive) store.history(current.config.scope) else emptyList(),
                 searches = if (launchLive) emptyList() else store.searchHistory(current.config.scope), autoNext = store.autoNext,
@@ -1287,7 +1286,6 @@ class AppViewModel @JvmOverloads constructor(application: Application, startOnCr
     fun loadDanmaku() {
         val info = state.value.detail ?: return
         val current = api ?: return
-        if (current.config.protocol < 3) { mutable.update { it.copy(danmakuStatus = "当前源不支持弹幕") }; return }
         val key = "${current.config.scope}:${info.movie.id}:${info.lineId}:${info.episode}:${info.url}"
         if (key == danmakuKey && state.value.danmakuStatus.isNotEmpty()) return
         danmakuJob?.cancel()

@@ -96,6 +96,23 @@ internal fun programmeTime(time: Long) = SimpleDateFormat("HH:mm", Locale.getDef
 internal fun currentProgramme(schedule: ChannelSchedule?, now: Long, hint: String) = schedule?.current(now)?.let { "正播：${it.title}" } ?: hint
 internal fun nextProgramme(schedule: ChannelSchedule?, now: Long) = schedule?.next(now)?.let { "接下来 ${programmeTime(it.startMs)}：${it.title}" }.orEmpty()
 
+internal data class ProgrammeSummary(val current: String, val next: String, val fraction: Float?)
+
+internal fun ChannelPresentation.programmeSummary(now: Long): ProgrammeSummary {
+    val show = schedule?.current(now)
+    return ProgrammeSummary(
+        show?.let { "正播：${it.title}" } ?: programme.ifBlank { epgHint },
+        nextProgramme(schedule, now),
+        show?.let { ((now - it.startMs).toFloat() / (it.endMs - it.startMs).coerceAtLeast(1L)).coerceIn(0f, 1f) }
+    )
+}
+
+internal fun programmeStatus(start: Long, end: Long, now: Long) = when {
+    end <= now -> "已播出"
+    start <= now -> "正在播出"
+    else -> "待播出"
+}
+
 @Composable
 internal fun ChannelProgrammeText(current: String, next: String, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -192,7 +209,7 @@ internal fun LiveGuideDialog(name: String, logos: List<String>, schedule: Channe
                     programmes.mapIndexed { i,p ->
                         val current = p.startMs <= now && p.endMs > now
                         TvTile(programmeKeys[i],p.title,line = clock.format(Date(p.startMs)),
-                            next = if (current) "正在播出" else if (p.endMs <= now) "已播出" else "待播出",
+                            next = programmeStatus(p.startMs,p.endMs,now),
                             playing = current)
                     }
                 }
@@ -216,7 +233,7 @@ internal fun LiveGuideDialog(name: String, logos: List<String>, schedule: Channe
                         Text(programmeTime(programme.startMs), color = if (current) Mint else Muted, fontSize = 13.sp)
                         Column(Modifier.weight(1f)) {
                             Text(programme.title, color = if (programme.endMs <= now) Muted else StudioColors.Primary, fontSize = 14.sp)
-                            Text(if (current) "正在播出" else if (programme.endMs <= now) "已播出" else "待播出", color = if (current) Mint else StudioColors.Tertiary, fontSize = 10.sp)
+                            Text(programmeStatus(programme.startMs,programme.endMs,now), color = if (current) Mint else StudioColors.Tertiary, fontSize = 10.sp)
                         }
                     }
                 }

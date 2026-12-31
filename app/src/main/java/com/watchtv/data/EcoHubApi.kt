@@ -45,7 +45,6 @@ class EcoHubApi(
     private val deviceId: String,
     private val client: OkHttpClient = SourceTls.client,
 ) {
-    private fun endpoint(v3: String, v2: String) = if (config.protocol >= 3) v3 else v2
 
     private suspend fun get(path: String, params: Map<String, String> = emptyMap(), provide: Boolean = false, allowEmpty: Boolean = false): Any {
         val request = Request.Builder().url(config.endpoint(path, params))
@@ -87,23 +86,8 @@ class EcoHubApi(
     }
 
     suspend fun connect(): EcoHubApi {
-        val protocol = try {
-            val result = get("provide/app", if (config.key.isEmpty()) emptyMap() else mapOf("key" to config.key), true) as? JSONObject
-                ?: throw IOException("服务器响应格式不正确")
-            val version = EcoParser.text(result, "version").lowercase().removePrefix("v")
-            when {
-                result.optInt("protocol") >= 3 || version.startsWith("3.") -> 3
-                result.optInt("protocol") == 2 || version.startsWith("2.") -> 2
-                else -> 3
-            }
-        } catch (e: ApiException) {
-            if (!e.isHttp || e.status != 404) throw e
-            get("health", allowEmpty = true)
-            2
-        }
-        val api = EcoHubApi(config.copy(protocol = protocol), deviceId, client)
-        api.checkSite()
-        return api
+        checkSite()
+        return this
     }
     @Volatile var announcement: SiteAnnouncement? = null
         private set
@@ -117,19 +101,19 @@ class EcoHubApi(
     }
 
     suspend fun home(): Home = withContext(Dispatchers.Default) {
-        EcoParser.home(get(endpoint("home", "index")) as JSONObject).let { home ->
+        EcoParser.home(get("home") as JSONObject).let { home ->
             home.copy(banners = home.banners.map(::resolveMovie), shelves = home.shelves.map { shelf -> shelf.copy(movies = shelf.movies.map(::resolveMovie)) })
         }
     }
     suspend fun categories(): List<Category> = withContext(Dispatchers.Default) {
-        EcoParser.categories(get(endpoint("categories", "navCategory")) as? JSONArray)
+        EcoParser.categories(get("categories") as? JSONArray)
     }
     suspend fun hotKeywords(): List<String> = withContext(Dispatchers.Default) {
-        val data = get(endpoint("search/hot-keywords", "hotKeywords"), mapOf("limit" to "8")) as? JSONArray
+        val data = get("search/hot-keywords", mapOf("limit" to "8")) as? JSONArray
         (0 until (data?.length() ?: 0)).map { data!!.optString(it) }.filter(String::isNotBlank)
     }
     suspend fun search(keyword: String, page: Int = 1, source: String = ""): MoviePage = withContext(Dispatchers.Default) {
-        val result = get(endpoint("films/search", "searchFilm"), mapOf("keyword" to keyword, "current" to "$page", "source" to source)) as JSONObject
+        val result = get("films/search", mapOf("keyword" to keyword, "current" to "$page", "source" to source)) as JSONObject
         val error = EcoParser.text(result, "error")
         if (error.isNotEmpty()) throw IOException(error)
         resolvePage(EcoParser.page(result))
@@ -137,16 +121,15 @@ class EcoHubApi(
     suspend fun filter(category: String, page: Int = 1, filters: Map<String, String> = emptyMap()): MoviePage = withContext(Dispatchers.Default) {
         val sort = filters.entries.firstOrNull { it.key.equals("sort", true) && it.value.isNotBlank() }?.value ?: "score"
         val order = filters.filterKeys { !it.equals("sort", true) } + ("sort" to sort)
-        resolvePage(EcoParser.page(get(endpoint("films/filter", "filmClassifySearch"), order.mapKeys { (key, _) -> if (config.protocol >= 3) key.lowercase() else key.replaceFirstChar(Char::uppercaseChar) } + mapOf((if (config.protocol >= 3) "pid" else "Pid") to category, "current" to "$page", "pageSize" to "24")) as JSONObject))
+        resolvePage(EcoParser.page(get("films/filter", order.mapKeys { (key, _) -> key.lowercase() } + mapOf("pid" to category, "current" to "$page", "pageSize" to "24")) as JSONObject))
     }
 
     suspend fun play(id: String, line: String = "", episode: Int = 0): PlayInfo = withContext(Dispatchers.Default) {
-        EcoParser.play(get(endpoint("films/play-info", "filmPlayInfo"), mapOf("id" to id, "playFrom" to line, "episode" to "$episode")) as JSONObject, line, episode).let {
+        EcoParser.play(get("films/play-info", mapOf("id" to id, "playFrom" to line, "episode" to "$episode")) as JSONObject, line, episode).let {
             it.copy(movie = resolveMovie(it.movie), url = config.resolveMedia(it.url))
         }
     }
     suspend fun danmaku(id: String, episode: Int, title: String): List<DanmakuComment> = withContext(Dispatchers.Default) {
-        if (config.protocol < 3) throw IOException("当前旧版协议不支持弹幕")
         kotlinx.coroutines.withTimeout(10_000) {
             EcoParser.danmaku(get("film/danmaku", mapOf("mid" to id, "episode" to "${episode + 1}", "title" to title.substringBefore('·').trim()), provide = true, allowEmpty = true) as? JSONArray ?: JSONArray())
         }

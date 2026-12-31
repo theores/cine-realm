@@ -26,7 +26,7 @@ class SourceHistoryTest {
     @Test fun legacySavedAddressAndKeyAreAvailableAsOneSubscriptionLink() {
         preferences.edit().putString("server", "https://example.com/site").putString("key", "a+b&c").putInt("protocol", 2).commit()
         val config = store.config!!
-        assertEquals(config.copy(protocol = 3), ServerConfig.parse(config.subscriptionUrl))
+        assertEquals(config, ServerConfig.parse(config.subscriptionUrl))
         assertEquals(listOf(config), store.servers())
     }
     @Test fun historyIsBoundedAndUpdatingSameOriginDoesNotDuplicateIt() {

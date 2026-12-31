@@ -57,7 +57,7 @@ class LocalStore(context: Context) {
         prefs.edit().putString("device", it).apply()
     }
     val config: ServerConfig? get() = prefs.getString("server", null)?.let { origin ->
-        ServerConfig(origin, prefs.getString("key", "").orEmpty(), prefs.getInt("protocol", 3), prefs.getLong("activeViewer", 0))
+        ServerConfig(origin, prefs.getString("key", "").orEmpty(), prefs.getLong("activeViewer", 0))
     }
     var autoNext: Boolean
         get() = prefs.getBoolean("autoNext", true)
@@ -136,16 +136,16 @@ class LocalStore(context: Context) {
     fun rememberOrigin(origin: String) { prefs.edit().putString("loginOrigin", origin).apply() }
     fun saveAccount(config: ServerConfig) {
         prefs.edit().putString("loginOrigin", config.origin).putString("server", config.origin)
-            .remove("key").putInt("protocol", config.protocol).putLong("activeViewer", config.viewerId).apply()
+            .remove("key").remove("protocol").putLong("activeViewer", config.viewerId).apply()
     }
     fun disconnect() { prefs.edit().remove("server").remove("key").remove("activeViewer").apply() }
     fun saveConfig(config: ServerConfig) {
         val history = (listOf(config) + servers().filter { it.origin != config.origin }).take(10)
-        prefs.edit().putString("server", config.origin).putString("key", config.key).putInt("protocol", config.protocol).putLong("activeViewer", config.viewerId)
-            .putString("servers", JSONArray(history.map { JSONObject().put("origin", it.origin).put("key", it.key).put("protocol", it.protocol) }).toString()).apply()
+        prefs.edit().putString("server", config.origin).putString("key", config.key).remove("protocol").putLong("activeViewer", config.viewerId)
+            .putString("servers", JSONArray(history.map { JSONObject().put("origin", it.origin).put("key", it.key) }).toString()).apply()
     }
     fun servers(): List<ServerConfig> = if (!prefs.contains("servers")) listOfNotNull(config) else EcoParser.objects(array("servers")).mapNotNull { item ->
-        runCatching { ServerConfig.parse(item.getString("origin"), item.optString("key")).copy(protocol = item.optInt("protocol", 3)) }.getOrNull()
+        runCatching { ServerConfig.parse(item.getString("origin"), item.optString("key")) }.getOrNull()
     }
     fun clearServers() { prefs.edit().putString("servers", "[]").apply() }
     private fun array(key: String): JSONArray = runCatching { JSONArray(prefs.getString(key, "[]")) }.getOrElse { JSONArray() }

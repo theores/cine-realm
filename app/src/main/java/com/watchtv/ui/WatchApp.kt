@@ -374,7 +374,7 @@ private fun PageScaffold(state: AppState, model: AppViewModel, first: FocusReque
     val snapshots = remember { mutableMapOf<String, AppState>() }
     if (root && pageAnimations) SideEffect { snapshots[route] = state }
     // A fresh library visit resets its filters, but the TV home deck owns its
-    // scroll, focus and decoded posters for the lifetime of this tab host.
+    // decoded posters across visits and resets its own scroll on entry.
     val retainHome = wide && remote && LocalCompactHome.current
     fun entryFor(page: AppState, key: String) =
         if (retainHome && key == "HOME") 0 else page.pageEntries[key] ?: 0
@@ -419,6 +419,18 @@ private fun PageScaffold(state: AppState, model: AppViewModel, first: FocusReque
             val measured = remember(state.server, state.settingsRevision) { mutableSetOf<String>() }
             var preparedLibrary by remember(state.server, state.settingsRevision) { mutableStateOf<AppState?>(null) }
             val prewarmLibrary = !LocalCompactHome.current
+            val posterContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+            LaunchedEffect(route, state.server, state.page.movies, state.busy, prewarmLibrary) {
+                if (!prewarmLibrary && route == "HOME" && !state.busy && state.page.movies.isNotEmpty()) {
+                    kotlinx.coroutines.delay(500)
+                    val repo = com.watchtv.data.PosterRepository
+                    for (movie in state.page.movies.take(10)) {
+                        val url = usablePosterUrl(movie.picture).ifBlank { usablePosterUrl(movie.backdrop) }
+                        if (url.isNotBlank()) repo.get(posterContext).execute(
+                            repo.request(posterContext, url, com.watchtv.data.PosterSize.CARD))
+                    }
+                }
+            }
             LaunchedEffect(prewarmLibrary, route, state.category, state.page.movies, state.busy) {
                 if (prewarmLibrary && route == "HOME" && "LIBRARY" !in retained && !state.busy && state.category.isNotBlank() && state.page.movies.isNotEmpty()) {
                     withFrameNanos { }

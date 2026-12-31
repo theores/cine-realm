@@ -37,10 +37,9 @@ internal fun ChannelPresentation.tile(guide: LiveGuideUiState, now: Long, select
 
 private fun ChannelPresentation.programmeTile(guide: LiveGuideUiState, now: Long, selected: Boolean): TvTile {
     val ch = withGuide(guide)
-    val show = ch.schedule?.current(now)
-    return TvTile(id, name, line = currentProgramme(ch.schedule, now, programme.ifBlank { ch.epgHint }),
-        next = nextProgramme(ch.schedule, now), group = group, logos = ch.logos, badge = listOf(if (selected) "正在播放" else group,quality).filter { it.isNotBlank() }.joinToString(" · "),
-        progress = if (show == null) -1f else (now - show.startMs).toFloat() / max(1L, show.endMs - show.startMs),
+    val summary = ch.programmeSummary(now)
+    return TvTile(id, name, line = summary.current, next = summary.next, group = group, logos = ch.logos, badge = listOf(if (selected) "正在播放" else group,quality).filter { it.isNotBlank() }.joinToString(" · "),
+        progress = summary.fraction ?: -1f,
         playing = selected)
 }
 

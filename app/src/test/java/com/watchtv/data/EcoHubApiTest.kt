@@ -74,10 +74,10 @@ class EcoHubApiTest {
     }
     @Before fun start() { server = MockWebServer(); server.start() }
     @After fun stop() { server.shutdown() }
-    private fun api(protocol: Int = 3): EcoHubApi = EcoHubApi(ServerConfig(server.url("/").toString().trimEnd('/'), "test-key", protocol), "test-device")
+    private fun api(): EcoHubApi = EcoHubApi(ServerConfig(server.url("/").toString().trimEnd('/'), "test-key"), "test-device")
     private fun enqueue(data: String, code: Int = 0) { server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"code":$code,"data":$data}""")) }
 
-    @Test fun readOnlyDanmakuUsesCompatibleEndpointWithoutPostingAndRejectsLegacy() = runBlocking {
+    @Test fun readOnlyDanmakuUsesCompatibleEndpointWithoutPosting() = runBlocking {
         enqueue("""[{"time":1.25,"text":"服务端真实返回","mode":0}]""", 1)
         assertEquals(1, api().danmaku("42", 2, "片名·附加说明").size)
         val request = server.takeRequest()
@@ -85,27 +85,22 @@ class EcoHubApiTest {
         assertEquals("/api/film/danmaku", request.requestUrl!!.encodedPath)
         assertEquals("片名", request.requestUrl!!.queryParameter("title"))
         assertEquals("3", request.requestUrl!!.queryParameter("episode"))
-        assertTrue(runCatching { api(2).danmaku("42", 0, "片名") }.isFailure)
         assertEquals(1, server.requestCount)
     }
-    @Test fun connectsWithSubscriptionProtocolAndSendsIdentityHeaders() = runBlocking {
-        enqueue("""{"version":"v2.6.0","protocol":2}""", 1)
+    @Test fun connectsDirectlyWithSiteHeaders() = runBlocking {
         enqueue("""{"state":true}""")
-        val connected = api().connect()
-        assertEquals(2, connected.config.protocol)
+        api().connect()
         val request = server.takeRequest(1, TimeUnit.SECONDS)!!
-        assertEquals("/api/provide/app?key=test-key", request.path)
+        assertEquals("/api/config/basic", request.path)
         assertEquals("test-key", request.getHeader("X-Provide-Key"))
         assertEquals("test-device", request.getHeader("X-Device-Id"))
-        assertEquals("/api/config/basic", server.takeRequest().path)
+        assertEquals(1, server.requestCount)
     }
-    @Test fun legacyFallbackOccursOnlyForNotFound() = runBlocking {
+    @Test fun missingConfigDoesNotProbeOldEndpoints() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(404))
-        enqueue("null")
-        enqueue("""{"state":true}""")
-        assertEquals(2, api().connect().config.protocol)
-        server.takeRequest()
-        assertEquals("/api/health", server.takeRequest().path)
+        try { api().connect(); fail("应拒绝不支持的站点") }
+        catch (e: ApiException) { assertEquals(404, e.status) }
+        assertEquals(1, server.requestCount)
     }
     @Test fun unauthorizedSourceIsNotTreatedAsLegacy() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(403))
@@ -118,28 +113,21 @@ class EcoHubApiTest {
         catch (e: ApiException) { assertFalse(e.isHttp); assertEquals(404, e.status) }
         assertEquals(1, server.requestCount)
     }
-    @Test fun filterUsesVersionSpecificParameterCasing() = runBlocking {
+    @Test fun filterUsesLowercaseParameters() = runBlocking {
         enqueue("""{"list":[],"page":{"current":1,"pageCount":1}}""")
-        api(3).filter("2", filters = mapOf("Year" to "2026", "Area" to "中国"))
+        api().filter("2", filters = mapOf("Year" to "2026", "Area" to "中国"))
         val v3 = server.takeRequest().requestUrl!!
         assertEquals("/api/films/filter", v3.encodedPath)
         assertEquals("2", v3.queryParameter("pid"))
         assertEquals("score", v3.queryParameter("sort"))
         enqueue("""{"list":[]}""")
-        api(3).filter("2", 2, mapOf("Sort" to "update_stamp"))
+        api().filter("2", 2, mapOf("Sort" to "update_stamp"))
         val explicit = server.takeRequest().requestUrl!!
         assertEquals(listOf("update_stamp"), explicit.queryParameterValues("sort"))
         assertEquals("2026", v3.queryParameter("year"))
         assertNull(v3.queryParameter("Year"))
         enqueue("""{"list":[]}""")
-        api(2).filter("2", filters = mapOf("year" to "2026"))
-        val v2 = server.takeRequest().requestUrl!!
-        assertEquals("/api/filmClassifySearch", v2.encodedPath)
-        assertEquals("2", v2.queryParameter("Pid"))
-        assertEquals("2026", v2.queryParameter("Year"))
-        assertEquals("score", v2.queryParameter("Sort"))
-        enqueue("""{"list":[]}""")
-        api(3).filter("2", 2, mapOf("Sort" to ""))
+        api().filter("2", 2, mapOf("Sort" to ""))
         assertEquals(listOf("score"), server.takeRequest().requestUrl!!.queryParameterValues("sort"))
     }
     @Test fun catalogSearchAndPlayFormRealNetworkRoundTrip() = runBlocking {
@@ -175,7 +163,6 @@ class EcoHubApiTest {
     @Test fun malformedEnvelopeAndMaintenanceAreRejected() = runBlocking {
         server.enqueue(MockResponse().setBody("<html>not EcoHub</html>"))
         try { api().home(); fail("应拒绝非JSON响应") } catch (e: java.io.IOException) { assertEquals("服务端响应格式无效", e.message) }
-        enqueue("""{"protocol":3}""")
         enqueue("""{"state":0,"hint":"正在维护"}""")
         try { api().connect(); fail("应显示维护提示") } catch (e: java.io.IOException) { assertEquals("正在维护", e.message) }
     }

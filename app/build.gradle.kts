@@ -27,6 +27,7 @@ android {
         applicationId = "com.cinerealm.app"
         minSdk = 21
         targetSdk = 35
+        resourceConfigurations += listOf("zh-rCN")
         ndk.abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a"))
         versionCode = (parts[0] * 1000000 + parts[1] * 1000 + parts[2])
         versionName = releaseVersion

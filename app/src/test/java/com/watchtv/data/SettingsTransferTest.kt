@@ -95,7 +95,7 @@ class SettingsTransferTest {
         assertEquals(12345678901L, store.history("https://two.example").single().positionMs)
         assertEquals(listOf("测试"), store.searchHistory("https://two.example"))
         assertFalse(LiveSourceStore(context).sources().single().enabled)
-        assertEquals(TransferSummary(2, 1, 1, 1, 1, 25), SettingsTransfer.summary(data))
+        assertEquals(TransferSummary(2, 1, 1, 1, 1, 24), SettingsTransfer.summary(data))
     }
     @Test fun importingOneSectionKeepsUnselectedLocalData() {
         val context = RuntimeEnvironment.getApplication()
