@@ -419,15 +419,22 @@ private fun PageScaffold(state: AppState, model: AppViewModel, first: FocusReque
             val measured = remember(state.server, state.settingsRevision) { mutableSetOf<String>() }
             var preparedLibrary by remember(state.server, state.settingsRevision) { mutableStateOf<AppState?>(null) }
             val prewarmLibrary = !LocalCompactHome.current
+            val firstRow = remember(state.server, state.settingsRevision) {
+                mutableMapOf<String, android.graphics.drawable.Drawable>()
+            }
             val posterContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
             LaunchedEffect(route, state.server, state.page.movies, state.busy, prewarmLibrary) {
                 if (!prewarmLibrary && route == "HOME" && !state.busy && state.page.movies.isNotEmpty()) {
                     kotlinx.coroutines.delay(500)
                     val repo = com.watchtv.data.PosterRepository
-                    for (movie in state.page.movies.take(10)) {
+                    val movies = state.page.movies.take(10)
+                    firstRow.clear()
+                    for ((index, movie) in movies.withIndex()) {
                         val url = usablePosterUrl(movie.picture).ifBlank { usablePosterUrl(movie.backdrop) }
-                        if (url.isNotBlank()) repo.get(posterContext).execute(
+                        if (url.isBlank()) continue
+                        val result = repo.get(posterContext).execute(
                             repo.request(posterContext, url, com.watchtv.data.PosterSize.CARD))
+                        if (index < 5 && result is coil.request.SuccessResult) firstRow[url] = result.drawable
                     }
                 }
             }
@@ -464,7 +471,7 @@ private fun PageScaffold(state: AppState, model: AppViewModel, first: FocusReque
                         else -> null
                     }
                     CompositionLocalProvider(LocalPageActive provides active, LocalPreferredContentFocus provides entryFocus,
-                        LocalTvCardReturnFocus provides lastCard) {
+                        LocalFirstRow provides firstRow, LocalTvCardReturnFocus provides lastCard) {
                         Box(Modifier.fillMaxSize().then(if (active) Modifier else Modifier.clearAndSetSemantics {})
                             .focusRequester(pageFocus).focusProperties {
                                 this.onExit = { if (active) pageFocus.saveFocusedChild() }

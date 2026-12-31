@@ -22,6 +22,10 @@ import com.watchtv.AppState
 import com.watchtv.data.Movie
 import kotlin.math.*
 
+// Owned by the tab host, never shared between sites. Keep at most one row
+// alive when the home carousel competes for Coil's small TV memory cache.
+internal val LocalFirstRow = staticCompositionLocalOf<Map<String, android.graphics.drawable.Drawable>> { emptyMap() }
+
 internal class TvGridController(val view: TvDeck, private val position: IntArray) {
     companion object {
         const val WIDTH = 1361f
@@ -157,6 +161,7 @@ internal fun TvLibraryViewport(state: AppState, query: String, onMovie: (Movie) 
     val site = LocalPosterSite.current
     val position = rememberSaveable(query) { intArrayOf(0) }
     val grid = remember(query) { TvGridController(TvDeck(context,site,IntArray(3)),position) }
+    val firstRow = LocalFirstRow.current
     val restore = LocalTvCardReturnFocus.current
     val active = LocalPageActive.current
     val menu = LocalMenuFocus.current
@@ -192,6 +197,7 @@ internal fun TvLibraryViewport(state: AppState, query: String, onMovie: (Movie) 
                 contentDescription = title
                 onClick { grid.key(KeyEvent.KEYCODE_DPAD_CENTER,0,menu,onMovie) }
             }.focusable(enabled = page.movies.isNotEmpty()), update = {
+                it.firstRow = firstRow
                 it.running = active
                 grid.updateHeader = { y -> scroll = min(grid.header,y) }
                 grid.describe = { name -> title = name }

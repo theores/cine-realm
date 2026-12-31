@@ -405,6 +405,10 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
         art[key]?.let { return it }
         val entry = Art()
         art[key] = entry
+        if (key.second == PosterSize.CARD) firstRow[key.first]?.let {
+            entry.image = it
+            return entry
+        }
         // Resolve already decoded covers before the first canvas frame.
         val cached = PosterRepository.get(context).memoryCache?.get(
             coil.memory.MemoryCache.Key("${key.first}@${key.second.name}")
@@ -710,6 +714,7 @@ internal class TvDeck(context: Context, val site: String, val position: IntArray
 
     // The library has one focus owner. Painting a new row does not create or
     // dispose any Compose focus targets, even while a key is held down.
+    var firstRow: Map<String, Drawable> = emptyMap()
     var library: TvGridController? = null
 
     private fun drawLibrary(canvas: Canvas, grid: TvGridController) {
