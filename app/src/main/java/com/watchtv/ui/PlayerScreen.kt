@@ -323,11 +323,21 @@ fun PlayerScreen(
             val exitHint = tvPlayer && !showControls && !panelOpen && exitPressedAt != null
             val channelInfo = tvPlayer && live && showLiveInfo && !showControls && !panelOpen &&
                 liveSwitchMessage.isBlank() && failure == null && !exitHint
+            // Some decoders omit the first-frame callback. Never leave a spinner
+            // over a stream that is already advancing.
+            var frameGraceExpired by remember(active) { mutableStateOf(false) }
+            val awaitingVideo = embedded && !live && !remoteCast && active.playing &&
+                !active.firstFrameShown && !frameGraceExpired &&
+                active.player.currentTracks.isTypeSelected(androidx.media3.common.C.TRACK_TYPE_VIDEO)
+            if (awaitingVideo && active.rendering) LaunchedEffect(active) {
+                delay(1500)
+                frameGraceExpired = true
+            }
             val overlay = playerOverlay(
                 blocked = panelOpen || exitHint, switching = switching, failed = failure != null,
                 seeking = seekTarget != null, gesture = active.gestureHint.isNotEmpty(),
                 channel = !tvPlayer && pendingChannel != null, switchFailed = switchError != null,
-                casting = remoteCast, buffering = active.buffering,
+                casting = remoteCast, buffering = active.buffering || awaitingVideo,
                 liveStatus = live && (showControls || (!tvPlayer && liveSwitchMessage.isNotBlank())))
             val visibleError = failure.takeIf { overlay == PlayerOverlay.ERROR }
             val pausedCast = overlay == PlayerOverlay.CAST && embedded && !cast.state.playing

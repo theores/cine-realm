@@ -119,6 +119,9 @@ fun StudioDetailContent(state: AppState, onBack: () -> Unit, onPlay: () -> Unit,
                 runCatching { fullscreenFocus?.requestFocus() }.getOrNull() == true
         }.focusGroup() else Modifier
     val pending = state.busy && info.url.isBlank()
+    // A requested player can still be absent while the navigation animation finishes.
+    val starting = state.error == null && ((pending && state.detailAutoPlay) ||
+        (state.detailPlaybackRequested && info.url.isNotBlank() && previewContent == null))
     val waitingForLines = pending && info.lines.isEmpty()
     val canEnterFullscreen = !state.busy && info.url.isNotBlank()
     LaunchedEffect(movie.id, remote, fullscreenFocus, fullscreenReady, canEnterFullscreen, state.backNavigationId) {
@@ -136,7 +139,7 @@ fun StudioDetailContent(state: AppState, onBack: () -> Unit, onPlay: () -> Unit,
     val record = state.history.find { it.movie.id == movie.id && it.lineId == info.lineId && it.episode == info.episode }
     val preview: @Composable () -> Unit = {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-            if (previewContent != null) previewContent() else if (info.url.isBlank()) {
+            if (previewContent != null) previewContent() else if (starting || info.url.isBlank()) {
                 val card = usablePosterUrl(movie.picture)
                 val backdrop = usablePosterUrl(movie.backdrop).ifBlank { card }
                 if (backdrop.isNotEmpty()) PosterImage(backdrop, movie.name, Modifier.fillMaxSize(),
@@ -144,7 +147,9 @@ fun StudioDetailContent(state: AppState, onBack: () -> Unit, onPlay: () -> Unit,
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                     listOf(Color.Transparent, Color.Black.copy(alpha = .62f)))))
                 if (!wide) CircularBackButton(onBack, Modifier.align(Alignment.TopStart).padding(12.dp))
-                if (pending) {
+                if (starting) {
+                    ActivitySpinner(Modifier.align(Alignment.Center).size(32.dp).testTag("detail-loading"))
+                } else if (pending) {
                     var slow by remember(movie.id) { mutableStateOf(false) }
                     LaunchedEffect(movie.id) { kotlinx.coroutines.delay(350); slow = true }
                     if (slow) Row(Modifier.align(Alignment.BottomStart).padding(16.dp)

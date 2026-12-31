@@ -49,6 +49,8 @@ class V3InteractionTest {
                 }
             }
         } }
+        compose.onNodeWithTag("detail-loading").assertExists()
+        compose.onNodeWithTag("inline-player-controls").assertDoesNotExist()
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithText(card.description).assertExists()
         compose.onNodeWithTag("detail-loading").assertExists()
@@ -67,6 +69,17 @@ class V3InteractionTest {
         compose.onNodeWithTag("detail-preview-surface").assertExists()
         previews.clear()
         assertTrue(previews.preview(card, null).lines.isEmpty())
+    }
+
+    @Test fun autoplayDoesNotFlashPlayButtonDuringPlayerHandoff() {
+        var state by mutableStateOf(AppState(detail = PlayInfo(movies.first(), emptyList(), "", 0, "url"),
+            detailPlaybackRequested = true, detailAutoPlay = true))
+        compose.setContent { WatchTheme { StudioDetailContent(state, {}, {}, {}, { _, _, _ -> }) } }
+        compose.onNodeWithTag("detail-loading").assertExists()
+        compose.onNodeWithTag("inline-player-controls").assertDoesNotExist()
+        compose.runOnIdle { state = state.copy(detailAutoPlay = false, detailPlaybackRequested = false) }
+        compose.onNodeWithTag("detail-loading").assertDoesNotExist()
+        compose.onNodeWithTag("inline-player-controls").assertExists()
     }
 
     @Test fun phoneFiltersStayVisibleWithoutRedundantSummary() {

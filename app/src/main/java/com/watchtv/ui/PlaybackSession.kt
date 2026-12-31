@@ -146,6 +146,7 @@ class PlaybackSession(context: Context, val info: PlayInfo, resumeMs: Long, star
         error = null; liveFailure = null; failureSnapshot = null; liveWatchdog.reset()
         player.prepare(); player.play()
     }
+    var firstFrameShown by mutableStateOf(false)
     var rendering by mutableStateOf(false)
     var ready = false
     var castParked by mutableStateOf(false)
@@ -354,6 +355,7 @@ fun rememberPlaybackSession(info: PlayInfo?, resumeMs: Long, autoNext: Boolean,
         val listener = object : Player.Listener {
             private var measured = false
             override fun onRenderedFirstFrame() {
+                session.firstFrameShown = true
                 if (!measured && android.util.Log.isLoggable("CineFrames", android.util.Log.DEBUG)) {
                     measured = true
                     android.util.Log.d("CineFrames", "firstFrameMs=${android.os.SystemClock.elapsedRealtime() - started}")
