@@ -266,17 +266,18 @@ class RevisionInteractionTest {
         val bounds = compose.onNodeWithTag("tv-status").fetchSemanticsNode().boundsInRoot
         assertEquals(bounds.top, 960f - bounds.right, .1f)
     }
-    @Test fun pendingDetailDoesNotRenderTheShortCatalogSynopsis() {
+    @Test fun pendingDetailShowsCatalogSynopsisUntilFullTextArrives() {
         val movie = Movie("detail-layout", "影片", description = "卡片短摘要")
         var state by mutableStateOf(AppState(busy = true, detail = PlayInfo(movie, emptyList(), "", 0, "")))
         compose.setContent { WatchTheme { CompositionLocalProvider(LocalWideMode provides true, LocalStudioScale provides .5f) {
             Box(Modifier.requiredSize(960.dp, 540.dp)) { StudioDetailContent(state, {}, {}, {}, { _, _, _ -> }) }
         } } }
-        compose.onNodeWithText("卡片短摘要").assertDoesNotExist()
+        compose.onNodeWithText("卡片短摘要").assertExists()
         val before = compose.onNodeWithTag("detail-synopsis").fetchSemanticsNode().boundsInRoot.height
         val description = "完整剧情".repeat(150)
         compose.runOnIdle { state = state.copy(busy = false, detail = PlayInfo(movie.copy(description = description),
             listOf(PlayLine("a", "线路", listOf(Episode("01", "file:///offline")))), "a", 0, "file:///offline")) }
+        compose.onNodeWithText("卡片短摘要").assertDoesNotExist()
         compose.onNodeWithText("完整剧情", substring = true).assertExists()
         compose.onNodeWithText("展开", substring = true).assertHasClickAction()
         assertEquals(before, compose.onNodeWithTag("detail-synopsis").fetchSemanticsNode().boundsInRoot.height, 1f)
