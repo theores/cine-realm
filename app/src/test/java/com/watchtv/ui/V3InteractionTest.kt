@@ -892,6 +892,37 @@ class V3InteractionTest {
     }
 
     @Config(qualifiers = "w960dp-h540dp-land-mdpi")
+    @Test fun shelfLibraryToHomeDoesNotCorruptRetainedPage() {
+        val model = com.watchtv.AppViewModel(RuntimeEnvironment.getApplication(), false)
+        val home = com.watchtv.Screen.HOME
+        val library = com.watchtv.Screen.LIBRARY
+        var state by mutableStateOf(AppState(screen = home, autoLoad = false,
+            home = Home(banners = movies.take(1), shelves = listOf(Shelf("电影", movies.take(3), "1"))),
+            categories = listOf(Category("1","电影"))))
+        lateinit var input: InputModeManager
+        compose.setContent {
+            input = LocalInputModeManager.current
+            CompositionLocalProvider(LocalLimitedRendering provides true) {
+                WatchTheme { Box(Modifier.requiredSize(960.dp, 540.dp)) { WatchApp(state, model, true) } }
+            }
+        }
+        compose.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
+        repeat(3) { visit ->
+            compose.runOnIdle { state = state.copy(screen = library, category = "1",
+                pageEntries = state.pageEntries + ("LIBRARY" to visit + 1),
+                libraryShelfEntry = visit + 1, page = MoviePage(movies)) }
+            compose.onNodeWithContentDescription("样例0").assertIsFocused().performKeyInput {
+                pressKey(Key.DirectionLeft); pressKey(Key.DirectionUp)
+            }
+            compose.onNodeWithText("首页").assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.runOnIdle { state = state.copy(screen = home, page = MoviePage(),
+                pageEntries = state.pageEntries + ("HOME" to visit + 1)) }
+            compose.onNodeWithTag("library-grid").assertDoesNotExist()
+            compose.onNodeWithContentDescription("样例0").assertExists()
+        }
+    }
+
+    @Config(qualifiers = "w960dp-h540dp-land-mdpi")
     @Test fun shelfEntryAndDetailReturnRestoreLibraryPoster() {
         val model = com.watchtv.AppViewModel(RuntimeEnvironment.getApplication(), false)
         val library = com.watchtv.Screen.LIBRARY

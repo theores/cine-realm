@@ -365,6 +365,67 @@ internal fun LiveExitDialog(cancel: () -> Unit, home: () -> Unit, desktop: () ->
     StudioExitDialog(onDismiss = cancel, onExit = desktop, onHome = home)
 }
 
+private class TvPageFocus {
+    val group = FocusRequester()
+    val card = FocusRequester()
+    val entry = FocusRequester()
+    var shelfEntered = false
+}
+
+// A retained tab stays composed when it loses focus. Keep the same remember
+// and effect slots for both active and inactive visits, including shelf entry.
+@Composable
+private fun RetainedTvPage(
+    page: String, snapshot: AppState, active: Boolean, pageActive: Boolean,
+    preferred: FocusRequester?, firstRow: Map<String, android.graphics.drawable.Drawable>,
+    renderContent: @Composable (AppState, Boolean) -> Unit
+) {
+    val focus = remember { TvPageFocus() }
+    val lastCard = when (page) {
+        "HOME", "LIBRARY", "HISTORY" -> focus.card
+        else -> null
+    }
+    val entryFocus = when (page) {
+        "HOME" -> preferred
+        "SEARCH", "HISTORY" -> focus.entry
+        else -> null
+    }
+    val rail = LocalMenuFocus.current
+    val fromShelf = page == "LIBRARY" && active && pageActive && !snapshot.restoringNavigation &&
+        snapshot.libraryShelfEntry == snapshot.pageEntries["LIBRARY"]
+    val ready = fromShelf && snapshot.page.movies.isNotEmpty()
+    val loading = fromShelf && snapshot.busy
+    LaunchedEffect(fromShelf, ready, loading) {
+        if (!fromShelf || focus.shelfEntered) return@LaunchedEffect
+        withFrameNanos { }
+        if (ready && runCatching { focus.card.requestFocus() }.getOrDefault(false)) {
+            focus.shelfEntered = true
+        } else {
+            if (!runCatching { focus.group.requestFocus() }.getOrDefault(false)) rail?.invoke()
+            focus.shelfEntered = !loading
+        }
+    }
+    CompositionLocalProvider(LocalPageActive provides active, LocalPreferredContentFocus provides entryFocus,
+        LocalFirstRow provides firstRow, LocalTvCardReturnFocus provides lastCard) {
+        Box(Modifier.fillMaxSize().then(if (active) Modifier else Modifier.clearAndSetSemantics {})
+            .focusRequester(focus.group).focusProperties {
+                this.onExit = { if (active) focus.group.saveFocusedChild() }
+                onEnter = {
+                    if (!active ||
+                        (lastCard != null && runCatching { lastCard.requestFocus() }.getOrDefault(false)) ||
+                        focus.group.restoreFocusedChild() ||
+                        (entryFocus != null && runCatching { entryFocus.requestFocus() }.getOrDefault(false))) {
+                        cancelFocusChange()
+                    }
+                }
+            }.focusGroup()) {
+            Box(Modifier.fillMaxSize().tvPagePadding(snapshot.screen, LocalStudioScale.current)) {
+                renderContent(snapshot, active)
+            }
+        }
+    }
+}
+
 @Composable
 private fun PageScaffold(state: AppState, model: AppViewModel, first: FocusRequester, wide: Boolean,
     holder: androidx.compose.runtime.saveable.SaveableStateHolder, session: PlaybackSession?, liveSession: PlaybackSession?,
@@ -464,49 +525,9 @@ private fun PageScaffold(state: AppState, model: AppViewModel, first: FocusReque
                     val active = page == route
                     val snapshot = if (active) state else retained.getValue(page)
                     key(page, entryFor(snapshot, page)) {
-                    val pageFocus = remember { FocusRequester() }
-                    val lastCard = if (page in listOf("HOME", "LIBRARY", "HISTORY")) remember { FocusRequester() } else null
-                    if (page == "LIBRARY" && active && pageActive && !snapshot.restoringNavigation &&
-                        snapshot.libraryShelfEntry == snapshot.pageEntries["LIBRARY"]) {
-                        var entered by remember { mutableStateOf(false) }
-                        val ready = snapshot.page.movies.isNotEmpty()
-                        val rail = LocalMenuFocus.current
-                        LaunchedEffect(ready, snapshot.busy) {
-                            if (entered) return@LaunchedEffect
-                            withFrameNanos { }
-                            if (ready) entered = runCatching { lastCard?.requestFocus() == true }.getOrDefault(false)
-                            if (!entered) {
-                                val focused = runCatching { pageFocus.requestFocus() }.getOrDefault(false)
-                                if (!focused) rail?.invoke()
-                                entered = !snapshot.busy
-                            }
-                        }
+                        RetainedTvPage(page, snapshot, active, pageActive, preferred, firstRow, renderContent)
                     }
-                    val entryFocus = when (page) {
-                        "HOME" -> preferred
-                        "SEARCH", "HISTORY" -> remember { FocusRequester() }
-                        else -> null
-                    }
-                    CompositionLocalProvider(LocalPageActive provides active, LocalPreferredContentFocus provides entryFocus,
-                        LocalFirstRow provides firstRow, LocalTvCardReturnFocus provides lastCard) {
-                        Box(Modifier.fillMaxSize().then(if (active) Modifier else Modifier.clearAndSetSemantics {})
-                            .focusRequester(pageFocus).focusProperties {
-                                this.onExit = { if (active) pageFocus.saveFocusedChild() }
-                                onEnter = {
-                                    if (!active ||
-                                        (lastCard != null && runCatching { lastCard.requestFocus() }.getOrDefault(false)) ||
-                                        pageFocus.restoreFocusedChild() ||
-                                        (entryFocus != null && runCatching { entryFocus.requestFocus() }.getOrDefault(false))) {
-                                        cancelFocusChange()
-                                    }
-                                }
-                            }.focusGroup()) {
-                            Box(Modifier.fillMaxSize().tvPagePadding(snapshot.screen, LocalStudioScale.current)) {
-                                renderContent(snapshot, active)
-                            }
-                        }
-                    }
-                } }
+                }
             }) { measurables, constraints ->
                 val current = measurables[activeIndex].measure(constraints)
                 measured.add(route)
